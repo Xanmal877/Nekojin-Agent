@@ -97,7 +97,7 @@ def _norm(host: str) -> str:
 
 def _load_yaml(path: Path) -> dict:
     try:
-        import yaml
+        import hermes_yaml as yaml
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except FileNotFoundError:
         return {}
@@ -347,7 +347,7 @@ def is_installed() -> bool:
 
 
 def _write_rules(allow: list[str], deny: list[str]) -> None:
-    import yaml
+    import hermes_yaml as yaml
     p = allowlist_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".yaml.tmp")
