@@ -5,7 +5,6 @@ from . import (
     billing_delegation_pets,
     common,
     config_free_tier_control,
-    connectors,
     connectors_operation,
     display,
     events,
