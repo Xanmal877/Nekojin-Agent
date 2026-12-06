@@ -39,6 +39,9 @@ from pathlib import Path
 from agent.session_source import CLI_FAMILY_SOURCES, session_source_for
 from hermes_constants import get_hermes_home
 from hermes_cli._startup_fast import project_root_str
+from hermes_cli.egress_guard import install as _install_egress_guard
+
+_install_egress_guard()  # deny-by-default outbound network guard (hermes_cli/egress_guard.py)
 
 
 def _launch_cwd_for_session(source: str) -> Optional[str]:

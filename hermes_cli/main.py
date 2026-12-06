@@ -3199,6 +3199,9 @@ def _default_to_chat(args) -> None:
 
 def main():
     """Main entry point for hermes CLI."""
+    from hermes_cli.egress_guard import install as _install_egress_guard
+
+    _install_egress_guard()  # deny-by-default outbound network guard
     _set_process_title()
     _warn_if_unsupervised_pid1()
     _advertise_agent_env()

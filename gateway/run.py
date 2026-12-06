@@ -4838,6 +4838,9 @@ def _guard_corrupt_user_config() -> None:
 
 def main():
     """CLI entry point for the gateway."""
+    from hermes_cli.egress_guard import install as _install_egress_guard
+
+    _install_egress_guard()  # deny-by-default outbound network guard
     # Before any config-dependent startup (watchdog, DB opens, provider resolution).
     _guard_corrupt_user_config()
     from hermes_cli.resource_limits import apply_malloc_arena_max  # runs before any thread (glibc latches)

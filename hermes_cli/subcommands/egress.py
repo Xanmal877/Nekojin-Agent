@@ -25,4 +25,18 @@ def build_egress_parser(subparsers) -> None:
         egress_parser.print_help()
         return 0
 
+    # Python-level deny-by-default network guard (hermes_cli/egress_guard.py).
+    from hermes_cli.egress_guard import cmd_egress_guard
+    _esub = next(a for a in egress_parser._actions if getattr(a, "dest", None) == "egress_command")
+    _esub.add_parser("list", help="Show the outbound allowlist (defaults, configured endpoints, user rules)"
+                     ).set_defaults(func=cmd_egress_guard)
+    for _n, _h in (("allow", "Allow outbound connections to HOST (name, *.suffix or CIDR)"),
+                   ("deny", "Deny outbound connections to HOST (overrides defaults)")):
+        _p = _esub.add_parser(_n, help=_h)
+        _p.add_argument("host")
+        _p.set_defaults(func=cmd_egress_guard)
+    _lp = _esub.add_parser("log", help="Show blocked outbound attempts (egress_blocked.log)")
+    _lp.add_argument("-n", "--lines", type=int, default=50)
+    _lp.set_defaults(func=cmd_egress_guard)
+
     egress_parser.set_defaults(func=_dispatch_egress)

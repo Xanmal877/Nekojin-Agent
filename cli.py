@@ -28,6 +28,10 @@ from typing import List, Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
+from hermes_cli.egress_guard import install as _install_egress_guard
+
+_install_egress_guard()  # deny-by-default outbound network guard
+
 os.environ["HERMES_QUIET"] = "1"  # suppress our modules' startup chatter
 
 
