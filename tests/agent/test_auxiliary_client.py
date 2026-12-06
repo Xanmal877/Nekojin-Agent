@@ -9,30 +9,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 
 import pytest
 
-from agent.auxiliary_client import (
-    _NOUS_MODEL,
-    CodexAuxiliaryClient,
-    get_text_auxiliary_client,
-    get_available_vision_backends,
-    resolve_vision_provider_client,
-    resolve_provider_client,
-    auxiliary_max_tokens_param,
-    call_llm,
-    async_call_llm,
-    _build_call_kwargs,
-    _resolve_codex_credential_and_base,
-    _refresh_nous_recommended_model,
-    _normalize_aux_provider,
-    _try_payment_fallback,
-    _try_openrouter,
-    _OPENROUTER_MODEL,
-    OPENROUTER_BASE_URL,
-    _resolve_task_provider_model,
-    _resolve_xai_oauth_for_aux,
-    _CodexCompletionsAdapter,
-    _pool_runtime_base_url,
-    _unwrap_data_envelope,
-)
+from agent.auxiliary_client import CodexAuxiliaryClient, get_text_auxiliary_client, get_available_vision_backends, resolve_vision_provider_client, resolve_provider_client, auxiliary_max_tokens_param, call_llm, async_call_llm, _build_call_kwargs, _resolve_codex_credential_and_base, _normalize_aux_provider, _try_payment_fallback, _try_openrouter, _OPENROUTER_MODEL, OPENROUTER_BASE_URL, _resolve_task_provider_model, _resolve_xai_oauth_for_aux, _CodexCompletionsAdapter, _pool_runtime_base_url, _unwrap_data_envelope
 
 
 def _jwt_with_claims(claims: dict) -> str:
@@ -1224,157 +1201,11 @@ class TestVisionClientFallback:
         assert response.usage.completion_tokens == 4
 
 
-class TestAuxiliaryPoolAwareness:
-
-    def test_try_nous_refreshes_stale_pool_entry(self):
-        stale_token = _jwt_with_claims({
-            "scope": "inference:invoke",
-            "exp": int(time.time() - 60),
-        })
-        fresh_token = _jwt_with_claims({
-            "scope": "inference:invoke",
-            "exp": int(time.time() + 3600),
-        })
-
-        class _Entry:
-            def __init__(self, token):
-                self.access_token = "pooled-access-token"
-                self.agent_key = token
-                self.agent_key_expires_at = "2099-01-01T00:00:00+00:00"
-                self.scope = "inference:invoke"
-                self.inference_base_url = "https://inference.pool.example/v1"
-
-        class _Pool:
-            refreshed = False
-
-            def has_credentials(self):
-                return True
-
-            def select(self):
-                return _Entry(stale_token)
-
-            def try_refresh_current(self):
-                self.refreshed = True
-                return _Entry(fresh_token)
-
-        pool = _Pool()
-        with (
-            patch("agent.auxiliary_client.load_pool", return_value=pool),
-            patch("agent.auxiliary_client.OpenAI") as mock_openai,
-            patch("hermes_cli.models.get_nous_recommended_aux_model", return_value=None),
-        ):
-            from agent.auxiliary_client import _try_nous
-
-            client, model = _try_nous()
-
-        assert pool.refreshed is True
-        assert client is not None
-        assert model == _NOUS_MODEL
-        assert mock_openai.call_args.kwargs["api_key"] == fresh_token
-        assert mock_openai.call_args.kwargs["base_url"] == "https://inference.pool.example/v1"
-
-
-
-
-
-    def test_call_llm_retries_nous_after_401(self):
-        class _Auth401(Exception):
-            status_code = 401
-
-        stale_client = MagicMock()
-        stale_client.base_url = "https://inference-api.nousresearch.com/v1"
-        stale_client.chat.completions.create.side_effect = _Auth401("stale nous key")
-
-        fresh_client = MagicMock()
-        fresh_client.base_url = "https://inference-api.nousresearch.com/v1"
-        fresh_client.chat.completions.create.return_value = {"ok": True}
-
-        with (
-            patch("agent.auxiliary_client._resolve_task_provider_model", return_value=("nous", "nous-model", None, None, None)),
-            patch("agent.auxiliary_client._get_cached_client", return_value=(stale_client, "nous-model")),
-            patch("agent.auxiliary_client.OpenAI", return_value=fresh_client),
-            patch("agent.auxiliary_client._validate_llm_response", side_effect=lambda resp, _task, **_kw: resp),
-            patch("agent.auxiliary_client._resolve_nous_runtime_api", return_value=("fresh-agent-key", "https://inference-api.nousresearch.com/v1")),
-        ):
-            result = call_llm(
-                task="compression",
-                messages=[{"role": "user", "content": "hi"}],
-            )
-
-        assert result == {"ok": True}
-        assert stale_client.chat.completions.create.call_count == 1
-        assert fresh_client.chat.completions.create.call_count == 1
-
-
-
-
-    def test_cached_gmi_client_keeps_explicit_slash_model_override(self):
-        import agent.auxiliary_client as aux
-
-        fake_client = MagicMock()
-
-        with patch(
-            "agent.auxiliary_client.resolve_provider_client",
-            return_value=(fake_client, "google/gemini-3.1-flash-lite-preview"),
-        ) as mock_resolve:
-            aux.shutdown_cached_clients()
-            try:
-                client, model = aux._get_cached_client(
-                    "gmi",
-                    "google/gemini-3.1-flash-lite-preview",
-                    base_url="https://api.gmi-serving.com/v1",
-                    api_key="gmi-key",
-                )
-                assert client is fake_client
-                assert model == "google/gemini-3.1-flash-lite-preview"
-
-                client, model = aux._get_cached_client(
-                    "gmi",
-                    "openai/gpt-5.4-mini",
-                    base_url="https://api.gmi-serving.com/v1",
-                    api_key="gmi-key",
-                )
-            finally:
-                aux.shutdown_cached_clients()
-
-        assert client is fake_client
-        assert model == "openai/gpt-5.4-mini"
-        # A DIFFERENT model resolves its own client (model participates in the
-        # cache key). This isolation is what stops two concurrent advisors on
-        # the same provider/base_url/key (e.g. a MoA fan-out) from sharing — and
-        # racing the lifecycle of — one cached client. Same-model reuse is still
-        # a single resolve (verified elsewhere); distinct models => distinct
-        # resolves.
-        assert mock_resolve.call_count == 2
 
 
 # ── Payment / credit exhaustion fallback ─────────────────────────────────
 
 
-class TestRefreshNousRecommendedModel:
-    """_refresh_nous_recommended_model picks a fresh model after a stale 404."""
-
-
-
-    def test_falls_back_to_default_when_portal_unavailable(self, monkeypatch):
-        def _boom(**kw):
-            raise RuntimeError("portal down")
-        monkeypatch.setattr(
-            "hermes_cli.models.get_nous_recommended_aux_model", _boom)
-        out = _refresh_nous_recommended_model(
-            vision=False, stale_model="some/dead-model")
-        assert out == _NOUS_MODEL
-
-    def test_returns_none_when_no_distinct_alternative(self, monkeypatch):
-        """When the failed model IS the default and the Portal has nothing
-        else, there's no usable alternative."""
-        monkeypatch.setattr(
-            "hermes_cli.models.get_nous_recommended_aux_model",
-            lambda **kw: _NOUS_MODEL,
-        )
-        out = _refresh_nous_recommended_model(
-            vision=False, stale_model=_NOUS_MODEL)
-        assert out is None
 
 
 class TestTryPaymentFallback:

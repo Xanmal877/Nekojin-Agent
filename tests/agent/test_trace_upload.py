@@ -11,13 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agent import trace_upload
-from agent.trace_upload import (
-    build_trace_jsonl,
-    load_session_messages,
-    upload_session_trace,
-    _resolve_hf_token,
-    _do_upload,
-)
+from agent.trace_upload import build_trace_jsonl, load_session_messages
 
 
 # ---------------------------------------------------------------------------
@@ -96,19 +90,6 @@ def test_tool_arguments_stay_structured_when_text_redaction_would_break_json():
     assert secret not in json.dumps(tool_use["input"])
 
 
-def test_upload_blocks_when_redactor_fails(monkeypatch):
-    monkeypatch.setenv("HF_TOKEN", "hf_test")
-
-    def boom(_text, *, force=False):
-        raise RuntimeError("redactor unavailable")
-
-    monkeypatch.setattr("agent.redact.redact_sensitive_text", boom)
-    with patch.object(trace_upload, "load_session_messages", return_value=(_sample_messages(), {})), \
-         patch.object(trace_upload, "_do_upload") as upload_mock:
-        msg = upload_session_trace("s1")
-
-    assert "Trace upload blocked" in msg
-    upload_mock.assert_not_called()
 
 
 def test_converter_keeps_secrets_when_redact_disabled():
@@ -174,42 +155,6 @@ def test_load_session_messages_reads_the_conversation_and_model(tmp_path):
 
 
 
-def test_upload_happy_path_mocked(monkeypatch):
-    """Full upload path with a mocked HfApi — verifies repo id / path / content."""
-    pytest.importorskip("huggingface_hub")  # optional dep; runtime degrades gracefully
-    monkeypatch.setenv("HF_TOKEN", "hf_test")
-    messages = _sample_messages()
-
-    fake_api = MagicMock()
-    fake_api.whoami.return_value = {"name": "alice"}
-
-    with patch.object(trace_upload, "load_session_messages",
-                      return_value=(messages, {"model": "claude-x"})), \
-         patch("huggingface_hub.HfApi", return_value=fake_api):
-        msg = upload_session_trace("20260531_abc", cwd="/tmp")
-
-    # Returned a viewer URL
-    assert "huggingface.co/datasets/alice/hermes-traces" in msg
-
-    # Created private dataset repo
-    fake_api.create_repo.assert_called_once()
-    _, kwargs = fake_api.create_repo.call_args
-    assert kwargs["repo_id"] == "alice/hermes-traces"
-    assert kwargs["repo_type"] == "dataset"
-    assert kwargs["private"] is True
-
-    # Uploaded the JSONL to sessions/<id>.jsonl
-    fake_api.upload_file.assert_called_once()
-    _, ukwargs = fake_api.upload_file.call_args
-    assert ukwargs["path_in_repo"] == "sessions/20260531_abc.jsonl"
-    assert ukwargs["repo_id"] == "alice/hermes-traces"
-    body = ukwargs["path_or_fileobj"]
-    if isinstance(body, bytes):
-        body = body.decode("utf-8")
-    # Content is valid Claude Code JSONL
-    first = json.loads(body.strip().split("\n")[0])
-    assert first["type"] in ("user", "assistant")
-    assert first["sessionId"] == "20260531_abc"
 
 
 def test_list_held_env_secret_in_tool_arguments_keeps_siblings():

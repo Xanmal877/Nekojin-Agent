@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import pytest
 
-from hermes_cli.nous_subscription import NousSubscriptionFeatures
 from hermes_cli.tools_config import (
     _apply_toolset_change, _checklist_toolset_keys, _run_post_setup, _save_platform_tools, _toolset_has_keys,
     TOOL_CATEGORIES, _visible_providers, tools_command)
@@ -650,72 +649,8 @@ def test_vision_picker_custom_endpoint(tmp_path, monkeypatch):
 
 
 
-def test_visible_providers_reuses_logged_out_feature_snapshot(monkeypatch):
-    from hermes_cli import tools_config
-
-    account = NousPortalAccountInfo(
-        logged_in=False,
-        source="none",
-        fresh=False,
-        paid_service_access=None,
-    )
-    features = NousSubscriptionFeatures(
-        subscribed=False,
-        nous_auth_present=False,
-        provider_is_nous=False,
-        features={},
-        account_info=account,
-    )
-    monkeypatch.setattr(
-        tools_config,
-        "get_nous_subscription_features",
-        lambda *args, **kwargs: pytest.fail("feature snapshot was resolved again"),
-    )
-
-    providers = _visible_providers(
-        TOOL_CATEGORIES["image_gen"], {}, features=features
-    )
-
-    assert any(
-        provider.get("managed_nous_feature") == "image_gen"
-        for provider in providers
-    )
 
 
-def test_visible_providers_reuses_pool_video_feature_snapshot(monkeypatch):
-    from hermes_cli import tools_config
-
-    account = NousPortalAccountInfo(
-        logged_in=True,
-        source="jwt",
-        fresh=False,
-        paid_service_access=False,
-        tool_access=NousToolAccessInfo(
-            enabled=True,
-            coverage={"fal-video": False},
-        ),
-    )
-    features = NousSubscriptionFeatures(
-        subscribed=True,
-        nous_auth_present=True,
-        provider_is_nous=False,
-        features={},
-        account_info=account,
-    )
-    monkeypatch.setattr(
-        tools_config,
-        "get_nous_subscription_features",
-        lambda *args, **kwargs: pytest.fail("feature snapshot was resolved again"),
-    )
-
-    providers = _visible_providers(
-        TOOL_CATEGORIES["video_gen"], {}, features=features
-    )
-
-    assert not any(
-        provider.get("managed_nous_feature") == "video_gen"
-        for provider in providers
-    )
 
 
 

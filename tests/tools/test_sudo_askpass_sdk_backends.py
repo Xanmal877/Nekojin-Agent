@@ -152,8 +152,6 @@ class _GatewayResponse:
 
 
 
-_FACTORIES = {"modal": _modal_env, "managed_modal": _managed_modal_env, "daytona": _daytona_env,
-              "vercel": _vercel_env}
 
 
 @pytest.fixture

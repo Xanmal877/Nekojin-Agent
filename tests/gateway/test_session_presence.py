@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.gateway.test_local_desktop_identity import _connect
+from tests.gateway.local_desktop_connect import _connect
 from tests.waiting import async_wait_until
 
 DESKTOP = {'name': 'hermes-desktop', 'version': '2.1.0', 'kind': 'desktop'}

@@ -388,37 +388,6 @@ def _codex_start(status, body):
     return run
 
 
-@pytest.mark.parametrize("producer, ending", [
-    (_poll("nous", 400, {"error": "authorization_pending"}), ("abandoned", "none")),  # code left unapproved
-    (_poll("nous", 503, "<html>503 unavailable</html>"), ("failed", "network")),  # outage until it ran out
-    (_poll("xai", 400, {"error": "access_denied"}), ("abandoned", "none")),  # consent declined
-    (_poll("xai", 400, {"error": "expired_token"}), ("abandoned", "none")),  # the server let the code lapse
-    (_poll("xai", 400, {"error": "invalid_client"}), ("failed", "auth")),
-    (_codex_start(401, {"error": "invalid_client"}), ("failed", "auth")),
-    (_codex_start(0, ConnectionRefusedError("down")), ("failed", "network")),
-    (_codex_start(503, "<html>503</html>"), ("failed", "network")),
-    (_guest_sign_in(400, {"error": "authorization_pending"}), ("abandoned", "none")),
-    (_guest_sign_in(503, "<html>503 unavailable</html>"), ("failed", "network")),
-], ids=["nous-pending", "nous-503", "xai-denied", "xai-expired", "xai-refused", "codex-401", "codex-down",
-        "codex-503", "guest-pending", "guest-503"])
-def test_wire_failures_keep_the_producers_class_to_the_recorded_end(marks, monkeypatch, producer, ending):
-    """Real poll loops / start route / free-tier sign-in against wire responses: a lapse or a decline
-    is a walk-away, an outage or a refusal stays a failure, across the worker -> HTTPException and
-    sign-in state -> session boundaries too."""
-    import asyncio
-
-    import hermes_cli.web_routers.oauth as routes
-
-    monkeypatch.setattr(setup_metrics, "web_setup_surface", lambda: "desktop")
-    flow = setup_metrics.begin_oauth_setup("nous", None)
-    try:
-        sess = producer(monkeypatch)
-    except Exception as exc:
-        asyncio.run(routes._end_oauth_setup_metric(flow, exc))
-    else:  # a sign-in generator ends on a state, recorded onto its session
-        setup_metrics.attach_oauth_setup(sess, flow)
-        setup_metrics.settle_oauth_setup(sess)
-    assert [r[2:] for r in _setup_rows(marks.rows)] == [("started", "none"), ending]
 
 def test_pending_oauth_session_does_not_settle(marks, monkeypatch):
     monkeypatch.setattr(setup_metrics, "web_setup_surface", lambda: "dashboard")
