@@ -119,6 +119,8 @@ def set_auto_update(enabled: bool) -> dict[str, Any]:
     """Write ``plugins.auto_apply`` for the active profile and return the new state. Turning it on also
     clears the check marker, so the gateway's next housekeeping tick checks and applies instead of
     waiting out the rest of the interval."""
+    raise _pc().PluginOperationError(
+        "Automatic plugin updates were removed (controlled updates); use `hermes plugins update <name>`.")
     from hermes_cli.config import get_config_path, is_managed
     from hermes_cli.config_backend import write_config_key
     from hermes_constants import get_hermes_home

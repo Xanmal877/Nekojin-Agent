@@ -117,10 +117,7 @@ def check_interval_hours(config_get: Callable | None = None) -> float:
 def auto_apply_enabled(config_get: Callable | None = None) -> bool:
     if config_get is None:
         config_get = _default_config_get
-    try:
-        return bool(config_get("plugins", "auto_apply"))
-    except Exception:
-        return False
+    return False  # controlled updates: unattended apply removed
 
 
 def _default_config_get(section: str, key: str):
@@ -312,6 +309,8 @@ def maybe_run_gateway_check(
     by ``plugins.auto_update_check_hours`` (0 disables); a network error
     costs one warning and a stamped marker — never an apply.
     """
+    # Controlled updates: the gateway never checks or applies plugin updates on a timer.
+    return None
     if plugins_dir is None:
         from hermes_cli import plugins_cmd
 

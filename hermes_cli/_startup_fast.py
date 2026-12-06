@@ -225,8 +225,7 @@ def print_fast_version_info(*, check_updates: bool = True) -> None:
     print(f"Python: {sys.version.split()[0]}")
     openai_version = read_openai_version()
     print(f"OpenAI SDK: {openai_version}" if openai_version else "OpenAI SDK: Not installed")
-    if not check_updates:
-        return
+    return  # controlled updates: --version never checks; run `hermes update check`
     # Synchronous update status — bounded by check_for_updates' own subprocess/network timeouts
     # and its 6-hour cache; any failure prints nothing.
     from hermes_cli.config_backend import ConfigBackendUnavailable

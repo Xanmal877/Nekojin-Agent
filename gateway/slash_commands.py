@@ -1459,6 +1459,10 @@ class GatewaySlashCommandsMixin(
     async def _handle_update_command(self, event: MessageEvent) -> str:
         """Handle /update — spawn ``hermes update`` detached (``setsid``) so it survives the gateway
         restart it may trigger; marker files let this or the next gateway process notify the user."""
+        # Controlled updates: a chat message must never pull or restart code.
+        return ("✗ Remote /update is disabled. Updates are controlled: run "
+                "`hermes update check`, `hermes update review`, `hermes update apply <sha>` "
+                "from a terminal.")
         import json
         from gateway.approval_actor import opener_authority
         from gateway.run import _hermes_home, _resolve_hermes_bin

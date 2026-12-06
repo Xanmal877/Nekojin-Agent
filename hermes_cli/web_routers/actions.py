@@ -247,7 +247,11 @@ def _update_refused(error: str, message: str, update_command: str) -> dict[str, 
 
 @router.post("/api/hermes/update")
 async def update_hermes():
-    """Kick off ``hermes update`` in the background."""
+    """Disabled: updates are controlled (``hermes update check|review|apply|rollback``)."""
+    return _update_refused(
+        "controlled-updates",
+        "Dashboard updates are disabled. Use `hermes update check|review|apply <sha>|rollback` in a terminal.",
+        "hermes update check")
     if is_commit_build(_server_path("PROJECT_ROOT")):
         return _update_refused("commit-build", COMMIT_BUILD_UPDATE_MESSAGE, "")
 

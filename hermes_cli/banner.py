@@ -282,9 +282,9 @@ def prefetch_update_check():
 
     No-op under pytest — see ``_skip_background_prefetch``.
     """
-    if _skip_background_prefetch():
-        _update_check_done.set()
-        return
+    # Controlled updates: never check in the background; banner shows no update notice.
+    _update_check_done.set()
+    return
 
     def _run():
         global _update_result

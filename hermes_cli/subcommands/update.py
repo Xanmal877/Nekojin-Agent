@@ -7,10 +7,21 @@ from typing import Callable
 
 def build_update_parser(subparsers, *, cmd_update: Callable) -> None:
     """Attach the ``update`` subcommand to ``subparsers``."""
-    from hermes_cli.release_channels import validate_name
     update_parser = subparsers.add_parser(
-        "update", help="Update Hermes Agent to the latest version",
-        description="Pull the latest changes from git and reinstall dependencies")
+        "update", help="Controlled updates: check | review | apply <sha> | rollback",
+        description="Nothing updates automatically. Updates come only from git remote 'upstream' "
+                    "and only through these explicit steps.")
+    sub = update_parser.add_subparsers(dest="update_action", required=True)
+    sub.add_parser("check", help="git fetch 'upstream' (never merges); show commits, changelog, diffstat, warnings")
+    sub.add_parser("review", help="write the full diff to ~/.hermes/update-review/<date>.patch")
+    ap = sub.add_parser("apply", help="merge exactly one upstream sha (typed confirmation, clean tree)")
+    ap.add_argument("sha")
+    ap.add_argument("--confirm", default=None, help="typed confirmation (otherwise prompted): APPLY <short-sha>")
+    rb = sub.add_parser("rollback", help="reset to the pre-apply tag created by the last apply")
+    rb.add_argument("--confirm", default=None, help="typed confirmation: ROLLBACK <tag-suffix>")
+    update_parser.set_defaults(func=cmd_update)
+    return
+    from hermes_cli.release_channels import validate_name
     update_parser.add_argument(
         "--gateway", action="store_true", default=False,
         help="Gateway mode: use file-based IPC for prompts instead of stdin (used internally by /update)",

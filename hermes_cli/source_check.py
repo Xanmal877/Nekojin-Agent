@@ -630,6 +630,10 @@ def check_for_updates(*, install_root: Path | None = None, home: Path | None = N
     Only the default (running installation) may use HERMES_REVISION. An explicit
     target must never inherit the host process's embedded revision or stamp.
     """
+    # Controlled updates: no code path may reach GitHub/PyPI/Nous for update info. The only
+    # supported check is ``hermes update check`` (git fetch of remote 'upstream').
+    return {"supported": False, "hermesRoot": str(install_root or ""), "behind": None,
+            "commits": [], "reason": "controlled-updates"}
     from hermes_cli.config import get_project_root, require_readable_config_before_write
     from hermes_cli.steward import read_install_stamp
     from hermes_cli.update_channel import (
