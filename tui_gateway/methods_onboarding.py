@@ -111,15 +111,6 @@ def _due_stamp() -> tuple:
     return tuple(_version(path) for path in paths)
 
 
-def _shared_nous_store() -> tuple[Path, ...]:
-    """The shared Nous store as ``_read_shared_nous_state`` finds it: none when the test seat belt trips."""
-    from hermes_cli.auth_nous import _nous_shared_store_path
-    try:
-        return (_nous_shared_store_path(),)
-    except RuntimeError:
-        return ()
-
-
 def _version(path):
     from utils import file_cache_version
     try:

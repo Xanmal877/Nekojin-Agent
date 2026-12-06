@@ -1921,40 +1921,6 @@ def _resolve_codex_oauth_context_length_with_source(model: str, access_token: st
     return _apply_verified_bump(hit[1], "fallback", catalog_max) if hit else (None, "")
 
 
-def _resolve_nous_context_length(model: str, base_url: str = "", api_key: str = "") -> tuple[Optional[int], str]:
-    """``(context_length, source)`` for a Nous Portal model: portal /v1/models is authoritative
-    ("portal"). Fallback matches OR's prefixed ids against the bare Nous id with dot/dash
-    normalisation ("openrouter" — callers must NOT persist it, or a portal blip freezes the wrong value)."""
-    if base_url:
-        portal_ctx = _resolve_endpoint_context_length(model, base_url, api_key=api_key)
-        if portal_ctx is not None:
-            return portal_ctx, "portal"
-    metadata = fetch_model_metadata()
-    def _safe_ctx(or_id: str, entry: dict) -> Optional[int]:
-        """Context length minus the known stale 32K underreports (same guard as step 6)."""
-        ctx = entry.get("context_length")
-        if ctx is not None and ctx <= 32768 and _model_name_suggests_stale_32k_underreport(or_id):
-            logger.info("Rejecting OpenRouter metadata context=%s for %r (known 32K underreport, Nous path); falling through to hardcoded defaults", ctx, or_id)
-            return None
-        return ctx
-    model_lower, normalized = model.lower(), _normalize_model_version(model).lower()
-    def _pairs(or_id: str):
-        bare = or_id.split("/", 1)[1] if "/" in or_id else or_id
-        return ((bare.lower(), model_lower), (_normalize_model_version(bare).lower(), normalized))
-    def _exact(or_id: str) -> bool:
-        return any(candidate == query for candidate, query in _pairs(or_id))
-    def _prefix(or_id: str) -> bool:
-        return any(candidate.startswith(query) and (len(candidate) == len(query) or candidate[len(query)] in "-:.") for candidate, query in _pairs(or_id))
-    # Direct id, then exact bare-id match (with dot/dash normalisation), then prefix match on a
-    # separator boundary — separate passes so any exact hit beats every prefix hit.
-    for matcher in (lambda or_id: or_id == model, _exact, _prefix):
-        for or_id, entry in metadata.items():
-            ctx = _safe_ctx(or_id, entry) if matcher(or_id) else None
-            if ctx is not None:
-                return ctx, "openrouter"
-    return None, ""
-
-
 def _bedrock_probe_failed_recently(key: tuple) -> bool:
     """Prune expired failures and check this home/endpoint/model/region's cooldown."""
     now = time.monotonic()
@@ -2133,11 +2099,10 @@ def _resolve_provider_aware_context_length(model: str, base_url: str, api_key: s
     with contextlib.suppress(Exception):  # fall through to models.dev
         if profile is not None and (ctx := model_metadata_http.offline_skip()(profile.live_context_length)(model, api_key=api_key or "", base_url=base_url or "")):
             return ctx
-    # 5b/5c. Nous portal and Codex OAuth (lower limits than the direct API for the same slug; its
-    # own /models is authoritative). Persist ONLY the authoritative source ("portal" / "live"): an
+    # 5b/5c. Codex OAuth (lower limits than the direct API for the same slug; its
+    # own /models is authoritative). Persist ONLY the authoritative source ("live"): an
     # OR-fallback or static-table value cached on a blip would be frozen in by step 1 forever.
     sourced = {
-        "nous": lambda: _resolve_nous_context_length(model, base_url=base_url or "", api_key=api_key or "") + ("portal",),
         "openai-codex": lambda: _resolve_codex_oauth_context_length_with_source(model, access_token=api_key or "", base_url=base_url or "") + ("live",),
     }.get(effective_provider)
     if sourced is not None:

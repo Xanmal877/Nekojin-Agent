@@ -27,42 +27,6 @@ class AuxiliaryClientUnavailable(RuntimeError):
 
 
 _lock = threading.Lock()
-_last_nous_detail: Optional[str] = None
-_logged_nous_details: set[tuple[str, int]] = set()
-
-
-def _nous_auth_state() -> Optional[dict]:
-    """Persisted Nous auth state (``{}`` when there is none), or None when the store could not be read."""
-    from hermes_cli.auth import get_provider_auth_state
-
-    try:
-        return get_provider_auth_state("nous") or {}
-    except Exception:
-        logger.debug("Could not read the persisted Nous auth state", exc_info=True)
-        return None
-
-
-def _quarantined_nous_error(exc: BaseException, state: Optional[dict]) -> BaseException:
-    """Prefer the persisted terminal quarantine marker over *exc*; sentence-terminate either message.
-
-    The pool rung swallows the real ``invalid_grant`` and wipes the dead tokens, so by the time the
-    auth-store resolver runs it can only say "No access token found"; the marker it wrote still
-    carries the message and code the user needs (#42177). ``format_auth_error`` appends the
-    remediation sentence with a space, so an unterminated message reads "Invalid refresh token Run …".
-    """
-    from hermes_cli.auth import AuthError
-    from hermes_cli.auth_nous import _terminal_quarantine_marker
-
-    with contextlib.suppress(Exception):
-        marker = _terminal_quarantine_marker(state or {})
-        if marker and marker.get("message"):
-            return AuthError(_sentence(marker["message"]), provider="nous", code=marker.get("code"),
-                             relogin_required=True)
-    if isinstance(exc, AuthError):
-        return AuthError(_sentence(exc), provider=exc.provider, code=exc.code,
-                         relogin_required=exc.relogin_required, retry_after=exc.retry_after,
-                         retryable=exc.retryable)
-    return exc
 
 
 def _sentence(text: object) -> str:
@@ -253,56 +217,3 @@ def missing_provider_credentials_message(provider_id: str) -> str:
     return (f"Provider '{provider_id}' is set in config.yaml but {problem}. "
             + (f"{remedy}, or {switch}" if remedy else switch.capitalize()))
 
-
-def _nous_credential_present(exc: BaseException, state: Optional[dict]) -> bool:
-    """True unless Hermes was simply never logged into Nous: no persisted state and an uncoded or
-    missing-login error (``nous_auth_missing*``, which the resolver raises before any refresh). That
-    is the normal condition for users who never chose Nous, and the auto-route walk hits it on every
-    discovery pass. An unreadable store (*state* None) counts as present, so it still warns.
-    """
-    from hermes_cli.auth import _NOUS_AUTH_MISSING_CODES
-
-    code = getattr(exc, "code", None)
-    if code and str(code) not in _NOUS_AUTH_MISSING_CODES:
-        return True
-    return state is None or bool(state)
-
-
-def record_nous_credential_failure(exc: BaseException) -> str:
-    """Remember *exc* as the latest Nous credential failure.
-
-    Logged once per distinct message and level: DEBUG when Hermes was never logged into Nous,
-    WARNING otherwise (including an unreadable auth store). Keying on the level too means an earlier
-    DEBUG for the same text never hides a later WARNING.
-    """
-    from hermes_cli.auth import format_auth_error
-
-    state = _nous_auth_state()
-    exc = _quarantined_nous_error(exc, state)
-    message = format_auth_error(exc) if isinstance(exc, Exception) else str(exc)
-    message = message.strip() or type(exc).__name__
-    code = getattr(exc, "code", None)
-    if code and str(code) not in message:
-        message = f"{message} (code: {code})"
-    detail = f"Nous Portal runtime credentials unavailable: {message}"
-    level = logging.WARNING if _nous_credential_present(exc, state) else logging.DEBUG
-    global _last_nous_detail
-    with _lock:
-        _last_nous_detail = detail
-        first_time = (detail, level) not in _logged_nous_details
-        _logged_nous_details.add((detail, level))
-    if first_time:
-        logger.log(level, "Auxiliary Nous client unavailable: %s", detail)
-    return detail
-
-
-def clear_nous_credential_failure() -> None:
-    global _last_nous_detail
-    with _lock:
-        _last_nous_detail = None
-
-
-def nous_credential_failure_detail() -> Optional[str]:
-    """The latest recorded Nous credential failure, or None when the last resolution succeeded."""
-    with _lock:
-        return _last_nous_detail

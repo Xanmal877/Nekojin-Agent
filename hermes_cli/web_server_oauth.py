@@ -408,27 +408,6 @@ def _record_sign_in_state(sess: dict[str, Any], state: Any) -> None:
         sess["retry_after"] = int(getattr(state, "retry_after", 0) or 0)
 
 
-@_oauth_poller("nous")
-def _nous_sign_in_poller(session_id: str, sess: dict[str, Any]) -> None:
-    """Drain the sign-in the start route began: the one shared flow, rendered onto the session.
-
-    The generator was created and advanced to its ``Code`` state by ``_start_nous_device_code``, so
-    it is already holding the device code and its HTTP client. Nothing here is wrapped in
-    ``_profile_scope``: that context manager holds a process-global lock across its
-    ``yield``, and this loop can last the sign-in code's whole expiry. The
-    generator scopes its own short config/auth-store sections instead.
-    """
-    gen = sess.get("_sign_in")
-    if gen is None:
-        return
-    try:
-        for state in gen:
-            _record_sign_in_state(sess, state)
-    finally:
-        with contextlib.suppress(Exception):
-            gen.close()     # unwinds the suspended HTTP client if we leave early
-
-
 @_oauth_poller("minimax")
 def _minimax_poller(session_id: str, sess: dict[str, Any]) -> None:
     """MiniMax poller: PKCE-style ``code_verifier`` + ``user_code`` instead of Nous's

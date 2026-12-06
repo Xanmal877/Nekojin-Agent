@@ -467,18 +467,6 @@ def _auth_gate_status() -> dict[str, Any]:
             "auth_flows": auth_flows, "peer_access": peer_access}
 
 
-def _nous_session_validity() -> str:
-    """Nous bootstrap-session validity for the NAS health sweep: a hosted agent whose Nous
-    auth dies terminally looks HEALTHY to every liveness probe yet every inference turn
-    fails, and this is the ONLY signal that surfaces it (local auth-store state, no token
-    needed). Best-effort: never let auth classification break the probe."""
-    try:
-        from hermes_cli.auth import get_nous_session_validity
-        return get_nous_session_validity()
-    except Exception:
-        return "unknown"
-
-
 async def _component_health(gateway: dict[str, Any]) -> dict[str, Any]:
     """Component-level health rollup: counts and status enums only (public payload — no
     messages, paths or other detail that could carry secrets). The storage probe reuses the
@@ -543,10 +531,6 @@ def _status_local_reads() -> dict[str, Any]:
             "latest_config_version": latest_ver,
             "can_update_hermes": not _dashboard_local_update_managed_externally(),
             "nous_session_valid": _nous_session_validity()}
-
-
-#: What the Portal stamps on every agent it runs (``HERMES_HOSTING``).
-_NOUS_CLOUD_HOSTING = "nous_cloud"
 
 
 def _hosted_webapp_move() -> Optional[dict[str, Optional[str]]]:

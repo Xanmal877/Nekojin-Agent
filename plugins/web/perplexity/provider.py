@@ -21,11 +21,7 @@ Env vars::
     PERPLEXITY_API_KEY=...       # required for direct search and extract
     PERPLEXITY_BASE_URL=...      # optional override of https://api.perplexity.ai
 
-No anonymous tier at Perplexity itself. The managed route serves search through
-``perplexity-gateway.<TOOL_GATEWAY_DOMAIN>`` as ``search_type: "fast"``, which the
-gateway serves to any Nous identity (paid, unpaid or anonymous guest); a direct key
-takes precedence.
-Managed extract stays on Firecrawl.
+No anonymous tier at Perplexity itself.
 
 Extract caveat: Perplexity's only supported page-content route returns the
 passages of a page relevant to a *query* (elisions marked ``…``), not the
@@ -73,18 +69,8 @@ def _missing_key_error() -> str:
     return f"PERPLEXITY_API_KEY is not set. Get a key at {_KEY_URL}"
 
 
-def _managed_gateway(token_reader=None):
-    """Nous Tool Gateway config when web_search is on the managed route, else None."""
-    from tools import managed_tool_gateway as gw
-    from tools.web_tools import _managed_web_search
-
-    if not _managed_web_search():
-        return None
-    return gw.resolve_free_search_gateway(token_reader=token_reader)
-
-
-def _perplexity_request(endpoint: str, payload: dict[str, Any], gateway=None) -> dict[str, Any]:
-    """POST to Perplexity or the supplied gateway; return parsed JSON.
+def _perplexity_request(endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """POST to Perplexity; return parsed JSON.
 
     Raises ``ValueError`` when the key is missing or on any non-2xx status,
     carrying the response body so Perplexity's own error text (invalid key,
@@ -94,10 +80,7 @@ def _perplexity_request(endpoint: str, payload: dict[str, Any], gateway=None) ->
 
     api_key = get_provider_env("PERPLEXITY_API_KEY")
     headers = _headers()
-    if gateway is not None:
-        # Nous-owned key behind the gateway: identify the harness only, not a per-user integration.
-        base_url, api_key, headers = gateway.gateway_origin.rstrip("/"), gateway.nous_user_token, {"User-Agent": headers["User-Agent"]}
-    elif api_key:
+    if api_key:
         base_url = (get_provider_env("PERPLEXITY_BASE_URL") or _DEFAULT_BASE_URL).rstrip("/")
     else:
         raise ValueError(_missing_key_error())
@@ -175,7 +158,7 @@ def _query_for_urls(urls: list[str]) -> str:
 
 
 class PerplexityWebSearchProvider(WebSearchProvider):
-    """Direct or managed search; direct-key content snippets for extract."""
+    """Direct-key search and content snippets for extract."""
 
     @property
     def name(self) -> str:
@@ -186,11 +169,10 @@ class PerplexityWebSearchProvider(WebSearchProvider):
         return "Perplexity"
 
     def is_available(self) -> bool:
-        """True with a ``PERPLEXITY_API_KEY``, or on the managed route with a likely-usable Nous token."""
+        """True with a ``PERPLEXITY_API_KEY``."""
         from agent.web_search_provider import get_provider_env
-        from tools.managed_tool_gateway import peek_nous_access_token
 
-        return bool(get_provider_env("PERPLEXITY_API_KEY")) or _managed_gateway(token_reader=peek_nous_access_token) is not None
+        return bool(get_provider_env("PERPLEXITY_API_KEY"))
 
     def supports_search(self) -> bool:
         return True
@@ -211,27 +193,13 @@ class PerplexityWebSearchProvider(WebSearchProvider):
             if is_interrupted():
                 return {"success": False, "error": "Interrupted"}
 
-            from agent.web_search_provider import get_provider_env
-            from tools.managed_tool_gateway import resolve_free_search_gateway
-            from tools.web_tools import _managed_web_search
-
-            direct = bool(get_provider_env("PERPLEXITY_API_KEY"))
-            managed = False if direct else _managed_web_search()
-            gateway = resolve_free_search_gateway() if managed else None
-            if gateway is None and managed:
-                from tools.tool_backend_helpers import NOUS_MANAGED_PROVIDER, selection_error
-
-                raise ValueError(selection_error(
-                    "web", NOUS_MANAGED_PROVIDER, "there is no usable Nous identity (sign in with `/login`)"))
-            logger.info("Perplexity search: '%s' (limit=%d%s)", query, limit, ", managed" if gateway else "")
+            logger.info("Perplexity search: '%s' (limit=%d)", query, limit)
             payload = {
                 "query": query,
                 "max_results": max(1, min(limit, _MAX_SEARCH_RESULTS)),
                 "search_context_size": "low",
             }
-            if gateway is not None:
-                payload["search_type"] = "fast"
-            raw = _perplexity_request("search", payload, gateway)
+            raw = _perplexity_request("search", payload)
             return _normalize_search_results(raw)
         except ValueError as exc:
             return {"success": False, "error": str(exc)}

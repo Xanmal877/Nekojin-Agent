@@ -192,11 +192,6 @@ async def get_model_options(
         return await run_in_threadpool(_build_payload_scoped)
 
 
-def _nous_recommended_default() -> dict:
-    from hermes_cli.models import recommended_nous_default_model
-    return recommended_nous_default_model()
-
-
 @router.get("/api/model/recommended-default")
 def get_recommended_default_model(provider: str = "", profile: Optional[str] = None):
     """Recommended default model for a freshly-authenticated provider, mirroring

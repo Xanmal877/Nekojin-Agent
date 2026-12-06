@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent.image_gen_provider import ImageGenProvider
-from tools.tool_backend_helpers import NOUS_MANAGED_PROVIDER
 
 logger = logging.getLogger(__name__)
 
@@ -57,19 +56,6 @@ def _available(name: str):
     return provider if provider is not None and provider.is_available() else None
 
 
-def _managed_krea_model() -> str | None:
-    """The stored native Krea id when the stored selection routes to the Krea gateway (a managed
-    ``nous`` pick, or no provider set), else ``None``."""
-    from plugins.image_gen._common import load_image_gen_config
-    from tools.image_generation_managed import KREA, managed_route
-
-    cfg = load_image_gen_config()
-    model = cfg.get("model")
-    if not isinstance(model, str) or managed_route(cfg.get("provider"), model) != KREA:
-        return None
-    return model.strip()
-
-
 def _candidate(name: str) -> SpriteProvider | None:
     """The sprite backend for the logical choice *name*, or ``None`` when it cannot serve.
 
@@ -81,9 +67,6 @@ def _candidate(name: str) -> SpriteProvider | None:
     """
     if (provider := _available(name)) is None:
         return None
-    if name == NOUS_MANAGED_PROVIDER and (model := _managed_krea_model()):
-        krea = _available("krea")
-        return None if krea is None else SpriteProvider(name=name, provider=krea, supports_references=True, model=model)
     return SpriteProvider(name=name, provider=provider, supports_references=True)
 
 
@@ -113,19 +96,11 @@ def resolve_provider(*, require_references: bool = True, prefer: str | None = No
     for name in _REF_CAPABLE:
         if (sprite := _candidate(name)) is not None:
             return sprite
-    # The scan above found Nous unable to serve; when it is configured, that means its Krea model
-    # lacks the Krea backend. Raised before the prompt-only fallback, which would send the Krea id
-    # to another backend (FAL swaps in its default model; the Portal 404s on it).
-    if _available(NOUS_MANAGED_PROVIDER) is not None:
-        raise GenerationError(
-            "The selected Nous image model needs the Krea gateway, but that backend is "
-            "unavailable. Check Nous Subscription under `hermes tools` → Image Generation."
-        )
     if not require_references and active is not None and active.is_available():
         return SpriteProvider(name=getattr(active, "name", "unknown"), provider=active, supports_references=False)
     raise GenerationError(
         "Pet generation needs an image backend that supports reference images. "
-        "Open `hermes tools` → Image Generation and configure Nous Portal, "
+        "Open `hermes tools` → Image Generation and configure "
         "OpenRouter, or OpenAI (gpt-image-2) with an API key."
     )
 

@@ -13,7 +13,6 @@ from agent.relay_runtime import (
     RUNTIME_SCHEMA_VERSION,
 )
 from hermes_cli.platforms import PLATFORMS
-from tools.connectors.gateway.names import CONNECTOR_NAME_PREFIX
 from tools.toolsets import BUILTIN_TOOL_NAMES, BUILTIN_TOOLSET_NAMES
 
 from .shared_metrics_prepared_compaction import (
@@ -626,11 +625,8 @@ TOOL_RECOVERY_OUTCOMES = frozenset({"error", "gave_up", "no_tool_call", "success
 TOOL_RECOVERY_NEXT_TOOLS = frozenset({"different", "none", "same"})
 # ---- v4 connectors ----
 TOOL_SEARCH_MARK = TOOL_SEARCH_METRIC = "hermes.tool_search.count"
-TOOL_BATCH_MARK = TOOL_BATCH_METRIC = "hermes.tool_batch.count"
-CONNECTOR_CHAIN_MARK = CONNECTOR_CHAIN_METRIC = "hermes.connector_chain.count"
 TOOL_SEARCH_SCOPES = frozenset({"both", "connector", "local"})
 TOOL_SEARCH_OUTCOMES = frozenset({"connector_unavailable", "error", "hits", "no_hits"})
-CONNECTOR_SHARES = frozenset({"all", "none", "some"})
 # ---- end v4 connectors ----
 TERMINAL_COMMAND_KINDS = frozenset({
     "build", "container", "file_ops", "git", "network", "node", "other", "package_manager", "python",
@@ -1064,10 +1060,6 @@ _COUNTER_DIMENSION_VALUES: dict[str, dict[str, frozenset[str] | _CatalogValues |
     # ---- end iuf c2 ----
     # ---- v4 connectors ----
     TOOL_SEARCH_METRIC: {"hits_bucket": COUNT_BUCKETS, "outcome": TOOL_SEARCH_OUTCOMES, "scope": TOOL_SEARCH_SCOPES},
-    TOOL_BATCH_METRIC: {"connector_share": CONNECTOR_SHARES, "size_bucket": COUNT_BUCKETS},
-    CONNECTOR_CHAIN_METRIC: {
-        "described_first": YES_NO, "outcome": TOOL_OUTCOMES, "searches_before_bucket": COUNT_BUCKETS,
-    },
     # ---- end v4 connectors ----
     PREPARED_COMPACTION_METRIC: {**PREPARED_COMPACTION_DIMENSIONS, "failure_class": COMPRESSION_FAILURE_CLASSES},
     BUSY_ARRIVAL_METRIC: {"disposition": BUSY_ARRIVAL_DISPOSITIONS, "platform": ADAPTER_PLATFORMS, "wait_bucket": BUSY_WAIT_BUCKETS},
@@ -1112,7 +1104,6 @@ _IDENTIFIER_FIELDS: dict[str, dict[str, int]] = {
     PROVIDER_SETUP_METRIC: {"provider": PROVIDER_IDENTIFIER_MAX_LENGTH},
     FEATURE_DISABLED_METRIC: {"name": FEATURE_DISABLED_NAME_MAX_LENGTH},
     # ---- end v5 signals ----
-    TOOL_BATCH_METRIC: _MODEL_ROUTE_MAX_LENGTHS,
 }
 # ---- v5 engagement ----
 # Conversation volume on the session row: new fields, so rows recorded before them still package.
@@ -1229,8 +1220,8 @@ _DECISION_MARK_METRICS = {
     # ---- iuf c2 ----
     INSTALL_RUN_MARK: INSTALL_RUN_METRIC,
     # ---- end iuf c2 ----
-    TOOL_SEARCH_MARK: TOOL_SEARCH_METRIC, TOOL_BATCH_MARK: TOOL_BATCH_METRIC,
-    CONNECTOR_CHAIN_MARK: CONNECTOR_CHAIN_METRIC, PREPARED_COMPACTION_MARK: PREPARED_COMPACTION_METRIC,
+    TOOL_SEARCH_MARK: TOOL_SEARCH_METRIC, 
+    PREPARED_COMPACTION_MARK: PREPARED_COMPACTION_METRIC,
     BUSY_ARRIVAL_METRIC: BUSY_ARRIVAL_METRIC,  # busy-wait: the gateway marks under the metric's own name
 }
 
@@ -1759,8 +1750,6 @@ _TOOL_CATEGORY_PREFIXES = (
 
 def tool_category(kwargs: dict[str, Any]) -> str:
     """Map Hermes registry toolset metadata to a low-cardinality category."""
-    if _norm(kwargs.get("tool_name")).startswith(CONNECTOR_NAME_PREFIX):
-        return "connector"
     toolset = _norm(kwargs.get("toolset"))
     if not toolset:
         return "unknown"
@@ -1819,14 +1808,12 @@ def tool_terminal_fields(
 
 
 def tool_metric_name(kwargs: dict[str, Any]) -> str:
-    """A built-in or bridge tool's own name; connector, MCP and plugin tools collapse to their kind."""
+    """A built-in or bridge tool's own name; MCP and plugin tools collapse to their kind."""
     name = _norm(kwargs.get("tool_name"))
     if name in BUILTIN_TOOL_NAMES or name in BRIDGE_TOOL_NAMES:
         return name
     if not name:
         return "unknown"
-    if name.startswith(CONNECTOR_NAME_PREFIX):
-        return "connector"
     return "mcp" if name.startswith("mcp_") or tool_category(kwargs) == "mcp" else "plugin"
 
 
@@ -1843,47 +1830,14 @@ _TOOL_ERROR_TYPES = {
 
 def tool_error_class(kwargs: dict[str, Any], outcome: str | None = None) -> str:
     """Closed failure class from Hermes's own error_type; exception class names become
-    ``exception`` so plugin-defined identifiers never leave the machine. A connector entry's
-    gateway error code names its class instead of ``tool_error``."""
+    ``exception`` so plugin-defined identifiers never leave the machine."""
     outcome = outcome or tool_outcome(kwargs)
     if outcome in _TOOL_STATUS_ERROR_CLASSES:
         return _TOOL_STATUS_ERROR_CLASSES[outcome]
     if outcome != "failed":
         return "unknown"
     error_type = _norm(kwargs.get("error_type"))
-    if error_type == "tool_error" and (connector_class := connector_error_class(kwargs)):
-        return connector_class
     return _TOOL_ERROR_TYPES.get(error_type, "exception" if error_type else "unknown")
-
-
-# The tool gateway's execute codes (``tools.connectors.gateway.wire.EXECUTE_ERROR_CODES``) by class;
-# a code not listed here keeps ``tool_error`` unless its family is backend.
-_CONNECTOR_CODE_CLASSES = {
-    **dict.fromkeys(("CONNECTION_REQUIRED", "CONNECTION_EXPIRED"), "connection_required"),
-    "TOOL_NOT_ALLOWED": "not_allowed",
-    **dict.fromkeys(("ALIAS_REQUIRED", "ALIAS_UNKNOWN"), "alias"),
-    "INVALID_ARGUMENTS": "invalid_arguments",
-    # Agent-side file input refusals (``tools.connectors.gateway.wire.FILE_ERROR_FAMILIES``).
-    "FILE_NOT_ALLOWED": "not_allowed",
-    **dict.fromkeys(("FILE_NOT_FOUND", "FILE_TOO_LARGE"), "invalid_arguments"),
-}
-_CONNECTOR_FAMILY_CLASSES = {"backend": "connector_backend"}
-
-
-def connector_error_class(kwargs: dict[str, Any]) -> str | None:
-    """The class of a failed connector entry from its result's ``error.code``; None when the call is
-    not a connector call or its result names no code."""
-    if not _norm(kwargs.get("tool_name")).startswith(CONNECTOR_NAME_PREFIX):
-        return None
-    error = _result_error(kwargs.get("result"))
-    code = str(error.get("code") or "").strip().upper()
-    if not code:
-        return None
-    # Late import: the wire module pulls pydantic, which the contract does not need at import.
-    from tools.connectors.gateway.wire import execute_error_family
-
-    family = execute_error_family(code, error.get("family") if isinstance(error.get("family"), str) else None)
-    return _CONNECTOR_FAMILY_CLASSES.get(family or "") or _CONNECTOR_CODE_CLASSES.get(code)
 
 
 def _result_error(result: Any) -> dict[str, Any]:

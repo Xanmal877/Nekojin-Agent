@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Terminal tool: run shell commands in the configured backend.
 
-Backends (``TERMINAL_ENV``): local (default), docker, modal (direct or
-managed gateway), daytona, vercel_sandbox, ssh, plus plugin-registered
+Backends (``TERMINAL_ENV``): local (default), docker, modal, daytona, vercel_sandbox, ssh, plus plugin-registered
 backends (the ``singularity`` catalog plugin, ...). Handles background
 processes, sandbox lifecycle (per-task cache, idle reaper, atexit teardown)
 and sudo password plumbing.
@@ -55,7 +54,7 @@ from terminal_backends.backends import (
     _record_unavailable_reason, terminal_backend_unavailable_reason,
 )
 # display_hermes_home imported lazily at call site (stale-module safety during hermes update)
-from tools.tool_backend_helpers import coerce_modal_mode, managed_nous_tools_enabled
+from tools.tool_backend_helpers import coerce_modal_mode
 
 
 def _safe_parse_import_env(name: str, default: Any, converter, type_label: str):

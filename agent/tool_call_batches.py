@@ -6,10 +6,10 @@ import json
 from agent.message_sanitization import deterministic_call_id, uniquify_tool_call_ids
 from session_rules.turns import coalesce_tool_call_id
 from agent.transports.types import ToolCall
-from tools.connectors import is_connector_name
-from tools.connectors.gateway.config import MAX_CALLS_PER_DISPATCH
 from tools.tool_search_catalog import TOOL_CALL_NAME
 from tools.deferral import normalize_tool_call_entries
+
+MAX_CALLS_PER_DISPATCH = 10  # one ``tool_call`` wrapper expands to at most this many local calls
 
 
 def expand_local_tool_batches(tool_calls: list, *, provider_data: dict | None = None) -> list:
@@ -30,8 +30,7 @@ def expand_local_tool_batches(tool_calls: list, *, provider_data: dict | None = 
             entries, error = normalize_tool_call_entries(json.loads(args) if isinstance(args, str) else args)
         except (TypeError, ValueError, AttributeError):
             entries, error = [], True
-        if (error or not 1 < len(entries) <= MAX_CALLS_PER_DISPATCH
-                or all(is_connector_name(entry["name"]) for entry in entries)):
+        if error or not 1 < len(entries) <= MAX_CALLS_PER_DISPATCH:
             # Leave malformed/oversized requests intact for the dispatcher's error.
             expanded.append(call)
             continue

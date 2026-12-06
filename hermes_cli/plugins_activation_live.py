@@ -18,6 +18,35 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
+def _registered_tool_names(name: str, wait_seconds: float = 30.0) -> list[str]:
+    """The server's callable names, read from the registry once its registration has finished.
+
+    Registration is a no-op for a server the process already holds, and that includes one another
+    task is still connecting; a server that failed discovery earlier is parked with no tools and is
+    woken once. A server that finished registering with no tools is a valid empty list."""
+    import time
+
+    from tools.mcp.runtime import get_live_mcp_server_if_idle, reconnect_mcp_server
+    from tools.registry import registry
+
+    deadline = time.time() + wait_seconds
+    woken = False
+    while True:
+        names = registry.get_tool_names_for_toolset(f"mcp-{name}")
+        if names or time.time() >= deadline:
+            return names
+        connecting, server = get_live_mcp_server_if_idle(name)
+        if not connecting:
+            finished = server is not None and getattr(server, "session", None) is not None \
+                and hasattr(server, "_registered_tool_names")
+            if finished:
+                return names
+            if woken or server is None or not reconnect_mcp_server(name):
+                return names
+            woken = True
+        time.sleep(0.25)
+
+
 def connect_plugin_mcp(activation: dict[str, Any], portable: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Connect every portable MCP server ``activation`` defers, under the caller's profile scope.
     ``portable`` is the manager's portable server configs, read together with ``activation``.
@@ -43,7 +72,6 @@ def connect_plugin_mcp(activation: dict[str, Any], portable: dict[str, dict[str,
             continue
         try:
             register_mcp_servers({name: config})
-            from tools.connectors.mcp import _registered_tool_names
             tools = [t for t in _registered_tool_names(name) if not t.endswith(_utility_suffixes())]
         except Exception as exc:
             rows.append({"name": name, "connected": False, "tools": [], "error": str(exc)})

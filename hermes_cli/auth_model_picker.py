@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 import subprocess
 from typing import Dict, List, Optional
-from hermes_cli.auth_constants import DEFAULT_NOUS_PORTAL_URL
 
 logger = logging.getLogger("hermes_cli.auth")
 
@@ -48,14 +47,8 @@ def _confirm_selection_guards(
     return response in {"y", "yes"}
 
 
-_GAUGE_GAP = "  "
-
-
 class _ModelPickerRows:
     """Column-aligned picker rows.
-
-    Usage-window plan: the gateway's cost multiplier (``3×`` / ``0.4×`` / ``<0.1×``) or ``Free`` per row, exactly as
-    the gateway sent it on this caller's catalog. Every other account keeps ``$/Mtok``.
 
     Chrome is emitted as styled segments, not ANSI baked into one string — curses addnstr would
     render escape bytes literally.
@@ -63,57 +56,25 @@ class _ModelPickerRows:
 
     def __init__(
         self, all_models: list[str], pricing: Optional[dict[str, dict[str, str]]], *,
-        current_model: str, sale_chrome: bool, usage=None,
+        current_model: str,
         notes: Optional[dict[str, str]] = None,
     ) -> None:
-        from hermes_cli.models_pricing import _format_price_per_mtok, compute_sale_discount
+        from hermes_cli.models_pricing import _format_price_per_mtok
         self.current_model = current_model
         # Per-model dim annotation (e.g. "usage credits"); the row stays selectable.
         self.notes = notes or {}
-        self.window_mode = usage is not None
-        if self.window_mode:
-            # Free rows (never dimmed by a full allowance) come from the catalog.
-            usage = usage.with_pricing(pricing)
-        self.usage = usage
-        if self.window_mode:
-            from hermes_cli.model_picker_usage import basis_line, free_label, usage_chip_label
-            # Chips only: dimming reads ``usage.blocks`` (free_ids), so subscription-billed rows still never dim.
-            # This picker's own text is English (as on main).
-            self.chips = {m: chip for m in all_models if (chip := usage_chip_label(m, pricing, "en"))}
-            self.free_chip = free_label("en")
-            self.chip_col = max((len(c) for c in self.chips.values()), default=0)
-            self.basis = basis_line(all_models, pricing, "en")
-            self.has_pricing = False
-            self.has_cache = False
-            self.any_on_sale = False
-            self.price_col = self.cache_col = 0
-            self._price_cache = {}
-            self.name_col = max((len(m) for m in all_models), default=0) + 2
-            return
-        self.chips = {}
-        self.free_chip = ""
-        self.chip_col = 0
-        self.basis = ""
         self.has_pricing = bool(pricing and any(pricing.get(m) for m in all_models))
-        # Leave room for a leading "★ " on sale rows (Nous only).
-        name_pad = 3 if sale_chrome else 2
-        self.name_col = max((len(m) for m in all_models), default=0) + name_pad if self.has_pricing else 0
-        # (inp, out, cache, pct|None, was_inp, was_out)
-        self._price_cache: dict[str, tuple[str, str, str, int | None, str, str]] = {}
+        self.name_col = max((len(m) for m in all_models), default=0) + 2 if self.has_pricing else 0
+        # (inp, out, cache)
+        self._price_cache: dict[str, tuple[str, str, str]] = {}
         self.price_col = 3  # minimum width
         self.cache_col = 0  # only set if any model has cache pricing
         self.has_cache = False
-        self.any_on_sale = False
         if not self.has_pricing:
             return
 
-        def _was(raw: str) -> str:
-            return _format_price_per_mtok(raw) if raw != "" else "?"
-
         for mid in all_models:
             p = pricing.get(mid)  # type: ignore[union-attr]
-            pct: int | None = None
-            was_inp = was_out = ""
             inp, out, cache = "", "", ""
             if p:
                 inp = _format_price_per_mtok(p.get("prompt", ""))
@@ -122,121 +83,64 @@ class _ModelPickerRows:
                 cache = _format_price_per_mtok(cache_read) if cache_read else ""
                 if cache:
                     self.has_cache = True
-                sale = compute_sale_discount(p.get("prompt", ""), p.get("completion", ""), p.get("original")) if sale_chrome else None
-                if sale is not None:
-                    self.any_on_sale = True
-                    pct, was_prompt_raw, was_out_raw = sale
-                    # Natively-free models (no gateway original) carry empty was_* raws — leave
-                    # them empty so the row shows bare "-100%" with no "was ?/?" suffix.
-                    if was_prompt_raw != "" or was_out_raw != "":
-                        was_inp, was_out = _was(was_prompt_raw), _was(was_out_raw)
-            self._price_cache[mid] = (inp, out, cache, pct, was_inp, was_out)
+            self._price_cache[mid] = (inp, out, cache)
             self.price_col = max(self.price_col, len(inp), len(out))
             self.cache_col = max(self.cache_col, len(cache))
         if self.has_cache:
             self.cache_col = max(self.cache_col, 5)  # minimum: "Cache" header
 
-    def _cost_segments(self, mid: str) -> list[tuple[str, str | None]]:
-        """Window row: padded name (dim when a full allowance stops it) + ``3×`` / ``Free`` (Free green,
-        every multiplier plain: one neutral style, so no client-side tiering)."""
-        segs: list[tuple[str, str | None]] = [(f"{mid:<{self.name_col}}", "dim" if self.usage.blocks(mid) else None)]
-        chip = self.chips.get(mid, "")
-        segs.extend(((_GAUGE_GAP, None), (f"{chip:<{self.chip_col}}", "green" if chip and chip == self.free_chip else None)))
-        return segs
-
     def segments(self, mid: str) -> list[tuple[str, str | None]]:
-        """Build a rich radiolist row: yellow ★/% , dim was, plain prices — or usage gauges on the window."""
+        """Build a rich radiolist row: name, notes and (when known) plain prices."""
         current = [(_CURRENT_SUFFIX, None)] if mid == self.current_model else []
         note = [(f"  · {self.notes[mid]}", "dim")] if self.notes.get(mid) else []
-        if self.window_mode:
-            return self._cost_segments(mid) + current
         if not self.has_pricing:
             return [(mid, None), *note, *current]
 
-        inp, out, cache, pct, was_inp, was_out = self._price_cache.get(mid, ("", "", "", None, "", ""))
-        on_sale = pct is not None
-        # Reserve 2 columns for "★ " so sale and non-sale names share alignment.
-        if on_sale:
-            segs: list[tuple[str, str | None]] = [("★ ", "yellow"), (f"{mid:<{self.name_col - 2}}", None)]
-        else:
-            segs = [(f"{mid:<{self.name_col}}", None)]
-
+        inp, out, cache = self._price_cache.get(mid, ("", "", ""))
+        segs: list[tuple[str, str | None]] = [(f"{mid:<{self.name_col}}", None)]
         price_part = f" {inp:>{self.price_col}}  {out:>{self.price_col}}"
         if self.has_cache:
             price_part += f"  {cache:>{self.cache_col}}"
         segs.append((price_part, None))
-        if on_sale:
-            segs.append((f"  -{pct}%", "yellow"))
-            if was_inp or was_out:
-                segs.append((f"  was {was_inp}/{was_out}", "dim"))
         return segs + note + current
 
     def label(self, mid: str) -> str:
         return "".join(text for text, _style in self.segments(mid))
 
     def description_lines(self) -> list[str]:
-        """Lines between the title and the list: plan gauges (window plan), column headers, legend.
+        """Lines between the title and the list: column headers.
         Each choice is "  {label}" (2 spaces) plus a 3-char cursor region ("-> " or "   "), so column
         content starts at col 5."""
         pad = " " * 5
         lines: list[str] = []
-        if self.window_mode:
-            from hermes_cli.model_picker_usage import plan_gauge_lines
-            for i, line in enumerate(plan_gauge_lines(self.usage)):
-                suffix = f" — {self.usage.included_summary}" if i == 0 else ""
-                lines.append(f"{pad}{line}{suffix}")
-            lines.append(f"{pad}{'':>{self.name_col}}{_GAUGE_GAP}Usage")
-            if self.basis:  # what every multiplier is against, just above the Recommended / Other rows
-                lines.append(f"{pad}{self.basis}")
-            return lines
         if self.has_pricing:
             header = f"{pad}{'':>{self.name_col}} {'In':>{self.price_col}}  {'Out':>{self.price_col}}"
             if self.has_cache:
                 header += f"  {'Cache':>{self.cache_col}}"
             header += "  $/Mtok"
-            if self.any_on_sale:
-                header += "  ★ = on sale"
             lines.append(header)
         return lines
 
     def menu_title(self, title: str = "Select default model:") -> str:
-        """*title* plus the description lines (headers / gauges), newline-joined."""
+        """*title* plus the description lines (headers), newline-joined."""
         lines = self.description_lines()
         return title + ("\n" + "\n".join(lines) if lines else "")
 
 
-def _picker_order(model_ids: list[str], current_model: str, window_usage) -> tuple[list[str], dict[int, str], int]:
-    """``(ordered ids, {row index: section heading}, cursor start)`` for the picker.
-
-    Window plan: "Recommended" (the plan's featured picks) then "Other models", with the current
-    model left in its own section (the cursor starts on it). Everyone else: current first.
-    """
-    sections: dict[int, str] = {}
-    if window_usage is not None:
-        from hermes_cli.model_picker_usage import SECTION_OTHER, SECTION_RECOMMENDED, split_recommended
-        head, rest = split_recommended(list(dict.fromkeys(model_ids)), window_usage.featured_model_ids)
-        ordered = head + rest
-        if head:
-            sections[0] = SECTION_RECOMMENDED
-            if rest:
-                sections[len(head)] = SECTION_OTHER
-    else:
-        # Reorder: current model first, then the rest (deduplicated)
-        ordered = list(dict.fromkeys(
-            ([current_model] if current_model and current_model in model_ids else []) + list(model_ids)
-        ))
-    return ordered, sections, (ordered.index(current_model) if current_model in ordered else 0)
+def _picker_order(model_ids: list[str], current_model: str) -> tuple[list[str], dict[int, str], int]:
+    """``(ordered ids, {row index: section heading}, cursor start)`` for the picker: current model first."""
+    ordered = list(dict.fromkeys(
+        ([current_model] if current_model and current_model in model_ids else []) + list(model_ids)
+    ))
+    return ordered, {}, (ordered.index(current_model) if current_model in ordered else 0)
 
 
 def _print_numbered_rows(rows: _ModelPickerRows, menu_title: str, ordered: list[str], sections: dict[int, str]) -> int:
     """The no-curses fallback's title, numbered rows (+ custom / skip); returns the number width."""
-    from hermes_cli.curses_ui import colorize_gauge_bars_ansi, format_radio_item_ansi
-    from hermes_cli.colors import Colors, color
+    from hermes_cli.curses_ui import format_radio_item_ansi
     n, _DIM, _RESET = len(ordered), "\033[2m", "\033[0m"
     for line in menu_title.splitlines():
-        if rows.window_mode:
-            line = colorize_gauge_bars_ansi(line)
-        print(line.replace("★", color("★", Colors.YELLOW), 1) if "★" in line else line)
+        print(line)
     num_width = len(str(n + 2))
     for i, mid in enumerate(ordered, 1):
         if (i - 1) in sections:
@@ -250,23 +154,16 @@ def _print_numbered_rows(rows: _ModelPickerRows, menu_title: str, ordered: list[
 def _prompt_model_selection(
     model_ids: list[str], current_model: str = "",
     pricing: Optional[dict[str, dict[str, str]]] = None,
-    unavailable_models: Optional[list[str]] = None, portal_url: str = "",
-    unavailable_message: str = "", confirm_provider: str = "", confirm_base_url: str = "",
-    confirm_api_key: str = "", usage=None,
+    confirm_provider: str = "", confirm_base_url: str = "",
+    confirm_api_key: str = "",
     notes: Optional[dict[str, str]] = None, title: str = "Select default model:",
 ) -> Optional[str]:
     """Interactive model picker; current_model listed first. Returns the chosen model ID or None. *title* heads
     the menu (a plugin picking a model for something other than the default says so).
 
-    With *pricing* (``{model_id: {prompt, completion}}``) a compact price column is shown; models in
-    *unavailable_models* render grayed out and unselectable with an upgrade link to *portal_url*.
-    *usage* (``model_picker_usage.PickerUsage``, Nous only) swaps ``$/Mtok`` for plan gauges and the
-    gateway's per-model usage word on a usage-window plan.
+    With *pricing* (``{model_id: {prompt, completion}}``) a compact price column is shown.
     """
     from hermes_cli.cli_output import line_input
-    _unavailable = unavailable_models or []
-    # Sale chrome is Nous Portal-only, even if pricing.original is present for another provider.
-    sale_chrome = (confirm_provider or "").strip().lower() == "nous"
 
     def _confirmed_selection(mid: str) -> Optional[str]:
         if not mid:
@@ -285,18 +182,13 @@ def _prompt_model_selection(
             return None
         return _confirmed_selection(custom) if custom else None
 
-    # All models for column-width computation (selectable + unavailable). Plan usage is Nous-only chrome.
-    window_usage = usage if sale_chrome else None
-    ordered, sections, start = _picker_order(model_ids, current_model, window_usage)
+    ordered, sections, start = _picker_order(model_ids, current_model)
 
-    rows = _ModelPickerRows(
-        ordered + list(_unavailable), pricing, current_model=current_model, sale_chrome=sale_chrome,
-        usage=window_usage, notes=notes)
+    rows = _ModelPickerRows(ordered, pricing, current_model=current_model, notes=notes)
     _DIM = "\033[2m"
     _RESET = "\033[0m"
 
     menu_title = rows.menu_title(title)
-    _upgrade_url = (portal_url or DEFAULT_NOUS_PORTAL_URL).rstrip("/")
     n = len(ordered)
 
     # Try arrow-key menu first, fall back to number input.
@@ -304,15 +196,7 @@ def _prompt_model_selection(
         from hermes_cli.curses_ui import curses_radiolist
         choices = [rows.segments(mid) for mid in ordered] + [_CUSTOM_LABEL, _SKIP_LABEL]
 
-        unavailable_footer = unavailable_message.strip()
-        if not unavailable_footer and _unavailable:
-            unavailable_footer = f"Upgrade at {_upgrade_url} for paid models"
-
-        # Header/legend/gauges + unavailable block go in the description so they survive the curses clear.
         desc_lines: list[str] = rows.description_lines()
-        if _unavailable:
-            desc_lines.extend(f"   {rows.label(mid)}" for mid in _unavailable)
-            desc_lines.append(f"  ── {unavailable_footer} ──")
 
         # Search haystack = label + aliases for brand-less wire ids (Kimi `k3` ↔ "kimi"); skip when
         # model_search_text adds nothing beyond the bare id.
@@ -344,17 +228,9 @@ def _prompt_model_selection(
     except (ImportError, NotImplementedError, OSError, subprocess.SubprocessError):
         pass
 
-    # Fallback: numbered list (ANSI colors for sale chrome / usage gauges)
+    # Fallback: numbered list
     num_width = _print_numbered_rows(rows, menu_title, ordered, sections)
 
-    if _unavailable:
-        unavailable_footer = unavailable_message.strip() or (
-            f"Unavailable models (requires paid tier — upgrade at {_upgrade_url})"
-        )
-        print()
-        print(f"  {_DIM}── {unavailable_footer} ──{_RESET}")
-        for mid in _unavailable:
-            print(f"  {'':>{num_width}}  {_DIM}{rows.label(mid)}{_RESET}")
     print()
 
     while True:

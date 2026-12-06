@@ -355,11 +355,6 @@ def get_curated_openrouter_models() -> list[tuple[str, str]] | None:
     return [(mid, str(m.get("description") or "")) for mid, m in rows] or None
 
 
-def get_curated_nous_models() -> list[str] | None:
-    """Nous Portal's curated model ids from the manifest."""
-    return [mid for mid, _ in _block_ids(_get_provider_block("nous"))] or None
-
-
 def _default_model_from_block(block: dict[str, Any] | None) -> str | None:
     """Id of the model entry labeled ``"default": true``, or None."""
     return next((mid for mid, m in _block_ids(block) if m.get("default")), None)

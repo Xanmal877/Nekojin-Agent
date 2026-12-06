@@ -332,16 +332,6 @@ def _remember_usage_basis(cache_key: str, value: Any) -> None:
     }
 
 
-def nous_usage_basis() -> Optional[dict[str, str]]:
-    """``{"model_id", "name"}`` the caller's cached Nous catalog was priced against (window plans), or
-    None. Cache-only: reads what the last ``/v1/models`` fetch for the current credential returned."""
-    from hermes_cli.models import _pricing_profile_key
-    cache_key = _pricing_provider_cache_keys.get((_pricing_profile_key(), "nous"))
-    if cache_key is None or _cached_catalog(cache_key) is None:
-        return None
-    return _usage_basis_by_catalog.get(cache_key)
-
-
 def fetch_ai_gateway_pricing(timeout: float = 8.0, *, force_refresh: bool = False) -> dict[str, dict[str, str]]:
     """Vercel AI Gateway /v1/models pricing, translating its ``input`` / ``output`` field names to
     the picker's ``prompt`` / ``completion`` (cache read/write names already match)."""
@@ -374,98 +364,6 @@ def _scoped_env(name: str) -> str:
 def _resolve_openrouter_api_key() -> str:
     """Best-effort OpenRouter API key for pricing fetch."""
     return _scoped_env("OPENROUTER_API_KEY")
-
-
-_DEFAULT_NOUS_INFERENCE_BASE = "https://inference-api.nousresearch.com"
-
-
-def _resolve_nous_pricing_credentials() -> tuple[str, str]:
-    """``(api_key, base_url)`` for Nous Portal pricing; base_url is the bare origin (no ``/v1``).
-    Precedence mirrors runtime credential resolution: ``NOUS_INFERENCE_BASE_URL`` (staging /
-    preview) → resolved credential ``base_url`` → production default. Without the override a
-    staging profile's sale ``pricing.original`` would never reach the pickers."""
-    try:
-        from hermes_cli.auth import _nous_inference_env_override
-
-        env_base = _nous_inference_env_override()
-    except Exception:
-        env_base = None
-    api_key = creds_base = ""
-    try:
-        from hermes_cli.anon_challenge import background_caller
-        from hermes_cli.auth import resolve_nous_runtime_credentials
-
-        with background_caller():  # a pricing read never opens a free-tier challenge
-            creds = resolve_nous_runtime_credentials()
-        if creds:
-            api_key = creds.get("api_key", "") or ""
-            creds_base = (creds.get("base_url", "") or "").strip()
-    except Exception:
-        pass
-    base_url = (env_base or creds_base or _DEFAULT_NOUS_INFERENCE_BASE).rstrip("/")
-    base_url = base_url.removesuffix("/v1")
-    return (api_key, base_url)
-
-
-# How long a Nous catalog stays trusted. Its contents depend on the org's policy, which an admin
-# can change at any time and the client cannot observe, so a long-lived process must re-ask.
-# Other providers' catalogs carry no such state and keep the default no-expiry caching.
-_NOUS_CATALOG_TTL_SECONDS = 300.0
-
-
-def _fetch_nous_pricing(api_key: str, base_url: str, *, force_refresh: bool) -> dict[str, dict[str, Any]]:
-    """Shared by pricing and policy lookups so both read one cache entry."""
-    return fetch_models_with_pricing(
-        api_key=api_key,
-        base_url=base_url,
-        force_refresh=force_refresh,
-        include_sale_original=True,  # Sale chrome (pricing.original) is Nous Portal-only.
-        cache_ttl_seconds=_NOUS_CATALOG_TTL_SECONDS,
-    )
-
-
-def nous_policy_allowed_ids(*, force_refresh: bool = False) -> Optional[set[str]]:
-    """The Nous model ids the caller's org may reach (keys of an authenticated ``GET /v1/models``,
-    which omits policy-blocked rows), or ``None`` to not filter: no policy (or a token too old to
-    say), an anonymous read (unfiltered catalog), or an empty read (a fetch failure, not an org
-    that may reach nothing)."""
-    try:
-        from hermes_cli.nous_account import nous_policy_present
-
-        if nous_policy_present() is not True:
-            return None
-    except Exception:
-        return None
-
-    api_key, base_url = _resolve_nous_pricing_credentials()
-    if not api_key or not base_url:
-        return None
-    return set(_fetch_nous_pricing(api_key, base_url, force_refresh=force_refresh)) or None
-
-
-# Past this size an allowed set reads as a whole catalog rather than an allowlist, and is not
-# worth showing in place of an empty picker.
-_NOUS_POLICY_APPEND_MAX = 64
-
-
-def restrict_to_nous_policy(
-    model_ids: list[str],
-    allowed: Optional[set[str]],
-    *,
-    rescue_empty: bool = False,
-) -> list[str]:
-    """*model_ids* narrowed to *allowed*, preserving order. A ``:free`` sibling is kept when its
-    base model is reachable (the gateway admits a row when any requestable id passes); over-listing
-    costs a 403 from the authoritative gate, hiding a servable row is unrecoverable client-side.
-    *rescue_empty*: an allowlist naming only models the curated manifest lacks would leave an empty
-    picker — worse than no filter — so return the allowlist itself. Opt-in per list: an already-
-    empty list (a paid tier's gated models) means "nothing to gate", not "nothing survived"."""
-    if not allowed:
-        return list(model_ids)
-    kept = [mid for mid in model_ids if mid in allowed or mid.split(":", 1)[0] in allowed]
-    if rescue_empty and not kept and len(allowed) <= _NOUS_POLICY_APPEND_MAX:
-        return sorted(allowed)
-    return kept
 
 
 def _remember_provider_cache_key(provider: str, cache_key: str) -> None:
@@ -568,21 +466,6 @@ def _fetch_kilocode_pricing_for_provider(*, force_refresh: bool = False) -> dict
     return _fetch_kilocode_pricing(force_refresh=force_refresh)
 
 
-def _fetch_nous_pricing_for_provider(*, force_refresh: bool = False) -> dict[str, dict[str, Any]]:
-    api_key, base_url = _resolve_nous_pricing_credentials()
-    if not base_url:
-        return {}
-    # Register the SAME key fetch_models_with_pricing writes (base + credential fingerprint):
-    # _cached_only_pricing resolves cache entries through this map, and a logged-in account's
-    # catalog lands under the fingerprinted key — a bare base here meant the picker's
-    # cached_only read never saw the rows the prewarm filled (review on #132015).
-    # pricing_cache_scope's last-resort fallback reads this value too; there it serves only as
-    # an identity token for the prewarm single-flight, where including the credential is
-    # equally correct (a key rotation means a new catalog and deserves a fresh worker).
-    _remember_provider_cache_key("nous", base_url.rstrip("/") + _pricing_auth_fingerprint(api_key))
-    return _fetch_nous_pricing(api_key, base_url, force_refresh=force_refresh)
-
-
 _OPENROUTER_PRICING_BASE = "https://openrouter.ai/api"
 _FIREWORKS_PRICING_KEY = "models.dev/fireworks"
 
@@ -594,20 +477,6 @@ def _ai_gateway_pricing_scope() -> str:
 
 def _novita_pricing_scope() -> str:
     return (_scoped_env("NOVITA_BASE_URL") or "https://api.novita.ai/openai/v1").rstrip("/")
-
-
-def get_cached_nous_inference_base_url() -> str:
-    """The profile's persisted Nous endpoint (bare origin, no ``/v1``) without refreshing auth."""
-    try:
-        from hermes_cli.auth import (
-            _load_auth_store, _load_provider_state, _optional_base_url, _validate_nous_inference_url_from_network,
-        )
-
-        state = _load_provider_state(_load_auth_store(), "nous") or {}
-        url = _validate_nous_inference_url_from_network(_optional_base_url(state.get("inference_base_url"))) or ""
-        return url.rstrip("/").removesuffix("/v1")
-    except Exception:
-        return ""
 
 
 # Static endpoint identity per provider; dynamic ones (deepinfra, nous) are resolved in pricing_cache_scope.

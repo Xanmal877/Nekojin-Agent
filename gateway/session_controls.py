@@ -314,8 +314,6 @@ class AuthorityConnection:
         handlers['message.react'] = partial(react, self)
         from gateway.session_clarify_lock import clarify_lock
         handlers['clarify.lock'] = partial(clarify_lock, self)
-        from gateway.session_connections import handlers as connection_handlers
-        handlers.update(connection_handlers(self))
         from gateway.session_handoff import handlers as handoff_handlers
         handlers.update(handoff_handlers(self))
         from gateway.session_control_actions import control
@@ -401,14 +399,13 @@ class AuthorityConnection:
             # launch profile's config into a served secondary's session. Under a single profile
             # the scope is that profile's own home, so behaviour is unchanged.
             from gateway.session_authorities import async_owner_scope
-            from gateway.session_connections import METHODS as CONNECTION_METHODS, session_owned
             from gateway.session_plugin_rpc import call_plugin_rpc, resolve_plugin_rpc
             async with async_owner_scope(self.authority):
                 if method in GROUP_METHODS or method == 'profiles.list':
                     result = await dispatch_group_control(self, method, params)
                 elif method not in handlers and (plugin := await resolve_plugin_rpc(self, method)) is not None:
                     return {'jsonrpc': '2.0', 'id': rid, 'result': await call_plugin_rpc(self, ref, method, plugin, params)}
-                elif method not in handlers or (method in CONNECTION_METHODS and not session_owned(params)):
+                elif method not in handlers:
                     # JSON-RPC's own verdict: clients key compat fallbacks on -32601, and a
                     # 4001 'invalid_params' would read as a bad argument on a method that exists.
                     # An account-owned connector call (the Connectors page) keeps its legacy handler.
@@ -775,7 +772,6 @@ class AuthorityConnection:
         finally:
             if opening is not None:  # not fired (a refusal, a messaging lane, a history mount): nothing waits
                 opening.release()
-        from gateway.session_connections import pending_connection
         from gateway.session_queue_hold import queue_held
         from gateway.session_server_requests import open_requests
         history, display = list(snapshot.history), {}
@@ -793,7 +789,6 @@ class AuthorityConnection:
                 'pending': (pending := [asdict(r) for r in snapshot.pending]),
                 'queue_held': queue_held(self.authority.sessions[snapshot.handle.ref.session_id], pending),
                 'prompts': list(snapshot.prompts), 'info': info,
-                'pending_connection': pending_connection(self.authority, ref.session_id),
                 # Still-waiting server→client requests: the event ring cannot say "still open".
                 'open_requests': open_requests(self.authority.sessions[snapshot.handle.ref.session_id].event_stream,
                                                snapshot.handle.ref.session_id)}

@@ -553,22 +553,6 @@ def _validate_anthropic_messages(req: _Request) -> dict[str, Any]:
     )
 
 
-def _nous_portal_recommended_names() -> set[str]:
-    """Lower-cased ids from the Portal's live recommended-models feed (empty on any failure)."""
-    from hermes_cli import models as _m
-
-    try:
-        payload = _m.fetch_nous_recommended_models(_m._resolve_nous_portal_url())
-        return {
-            name.lower()
-            for tier in ("freeRecommendedModels", "paidRecommendedModels")
-            for entry in (payload.get(tier) or [])
-            if (name := _m._extract_model_name(entry))
-        }
-    except Exception:
-        return set()
-
-
 def _validate_managed_local(req: _Request) -> Optional[dict[str, Any]]:
     """The managed llama.cpp runtime: the staged library on disk is the source of truth, not the
     live listing. The router's model list is spawn-only (a GGUF landed after its start is

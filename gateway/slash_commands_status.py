@@ -60,16 +60,6 @@ def _transcript_estimate(history) -> tuple[int, int]:
     return estimate_messages_tokens_rough(msgs), len(msgs)
 
 
-def _lookup_failure_reply(result) -> str | None:
-    """The one /billing verdict for a billing lookup (credits view or subscription state): an outage →
-    retry, a refused/missing credential → sign in again, else None (render the result). ``None`` is a
-    crash inside the lookup, which is not a logout."""
-    from hermes_cli.nous_billing import BillingLookupFailure
-    if result is None or result.failure is BillingLookupFailure.RETRYABLE:
-        return t("gateway.topup.billing_unreachable")
-    return None if result.logged_in else t("gateway.credits.not_logged_in")
-
-
 async def _quiet(call, default=None):
     """Await ``call()`` fail-open: any exception (sync or in the awaitable) yields *default*."""
     try:
@@ -593,41 +583,6 @@ class GatewayStatusCommandsMixin:
             lines += ["", t("gateway.agents.none")]
         return "\n".join(lines)
 
-    async def _handle_topup_command(self, event: MessageEvent) -> str:
-        """Handle /topup -- show the Nous balance and hand off to the portal. Does NOT charge, confirm,
-        or track payment (that happens in the browser; the next /topup shows the new balance)."""
-        from agent.account_usage_nous import build_credits_view
-        view = await _quiet(lambda: asyncio.to_thread(build_credits_view, markdown=True))
-        if (reply := _lookup_failure_reply(view)) is not None:
-            return reply
-        # Drop the helper's 📈 header; we print our own.
-        lines = [t("gateway.topup.header")] + [ln for ln in view.balance_lines if not ln.lstrip().startswith("📈")]
-        if view.identity_line:
-            lines += ["", view.identity_line]
-        if view.topup_url:
-            lines += ["", t("gateway.topup.portal_link", url=view.topup_url), t("gateway.topup.hint")]
-        return "\n".join(lines)
-
-    async def _handle_billing_command(self, event: MessageEvent) -> str:
-        """Handle /billing: bare and ``topup`` are /topup; ``upgrade`` links the plan page (a chat has no plan screen)."""
-        sub = (event.get_command_args() or "").strip().lower()
-        routes = {"": self._handle_topup_command, "topup": self._handle_topup_command,
-                  "upgrade": self._billing_upgrade_reply}
-        route = routes.get(sub)
-        return t("gateway.topup.billing_usage") if route is None else await route(event)
-
-    async def _billing_upgrade_reply(self, event: MessageEvent) -> str:
-        from agent.subscription_view import build_subscription_state, subscription_manage_url
-        state = await _quiet(lambda: asyncio.to_thread(build_subscription_state))
-        if (reply := _lookup_failure_reply(state)) is not None:
-            return reply
-        if state.context == "team":  # team plans belong to the org; there is no personal plan to change
-            org = state.org_name or t("cli.subscription.a_team_org")
-            return "\n".join((t("cli.subscription.team_header"), t("gateway.topup.team_account", org=org),
-                              t("cli.subscription.personal_note")))
-        url = subscription_manage_url(state)
-        return t("gateway.topup.upgrade_link", url=url) if url else t("gateway.credits.not_logged_in")
-
     def _context_breakdown_block(self, agent, source, expanded: bool) -> list[str]:
         """/context per-category block (plain text, chars/4 estimate, same engine as /usage).
         Runs in a thread; returns [] and never raises."""
@@ -732,21 +687,9 @@ class GatewayStatusCommandsMixin:
             render_account_usage_lines(account_snapshot, markdown=True) if account_snapshot else []
         )
 
-        # The Nous section (shared with CLI/TUI) after the provider's block, whenever Nous is signed in;
-        # its top-up lines only on a Nous route. Fail-open: never break /usage.
-        from agent.account_usage_nous import nous_usage_lines
-        from agent.billing_links import is_nous_inference_route
-        credits_state = getattr(agent, "_credits_state", None) if agent else None
-        nous_route = is_nous_inference_route(provider or "", base_url or "")
-        credits_lines = await _quiet(lambda: asyncio.to_thread(
-            nous_usage_lines, nous_route=nous_route, markdown=True, credits_state=credits_state), [])
-        # Window plans: a chat's /topup has no Keep going control, so point the setting at the Portal.
-        from agent.plan_limits import portal_wording
-        credits_lines = [portal_wording(line) for line in credits_lines]
-
         def _with_account_blocks(lines: list[str]) -> str:
             # Each block is preceded by a blank divider only when something precedes it.
-            for block in (account_lines, credits_lines):
+            for block in (account_lines,):
                 if block:
                     if lines:
                         lines.append("")
@@ -775,7 +718,7 @@ class GatewayStatusCommandsMixin:
                 t("gateway.usage.label_estimated_context", count=_fmt(approx)),
                 t("gateway.usage.detailed_after_first"),
             ])
-        if account_lines or credits_lines:
+        if account_lines:
             return _with_account_blocks([])
         return t("gateway.usage.no_data")
 

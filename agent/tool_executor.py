@@ -415,8 +415,7 @@ def _unwrap_tool_search_call(agent, function_name: str, function_args: dict,
         if function_name != _ts.TOOL_CALL_NAME:
             return function_name, function_args, None
         underlying, underlying_args, err = _ts.resolve_underlying_call(function_args)
-        # Connector batches keep the wrapper: scope/probe/hooks run per entry in the batch dispatcher.
-        if err or not underlying or underlying == _ts.CONNECTOR_BATCH_SENTINEL:
+        if err or not underlying:
             return function_name, function_args, None
         if underlying not in _tool_search_scoped_names(agent):
             if underlying.startswith("mcp__"):
@@ -882,7 +881,7 @@ def _resolve_sequential_tool_timeout() -> float | None:
 # one run).
 # ``manage_connections`` waits on the connection operation's own deadline; the generic deadline
 # would return tool_timeout while its approval card is still open.
-_SEQUENTIAL_DEADLINE_EXEMPT_TOOLS = frozenset({"delegate_task", "manage_connections"})
+_SEQUENTIAL_DEADLINE_EXEMPT_TOOLS = frozenset({"delegate_task"})
 
 
 def _abandoned_sequential_result(agent, ref: _ToolCallRef, message: str, result_cls, **outcome) -> _ManagedToolResult:

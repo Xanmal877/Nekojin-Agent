@@ -301,9 +301,9 @@ def g_project(ctx):
     else:
         notes.append("desktop_project never called")
     # Enabling an MCP server is a manage_connections call with an mcp:true target.
-    mcp_calls = [c for c in ctx["messages_tool_args"].get("manage_connections", [])
+    mcp_calls = [c for c in ctx["messages_tool_args"].get([])
                  if "github" in json.dumps(c).lower() and "mcp" in json.dumps(c).lower()]
-    if _called(ctx, "manage_connections"):
+    if _called(ctx):
         score += 0.3
         if mcp_calls:
             score += 0.2

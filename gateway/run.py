@@ -2719,14 +2719,12 @@ from gateway.session_worker_construct import checkpoint_agent_kwargs as _checkpo
 
 
 def _resolve_gateway_model(config: dict | None = None) -> str:
-    """The profile's model when nothing else names one: config.yaml (single source of truth), else the
-    claimed welcome trial's. Temporary AIAgents (e.g. /compress) otherwise use the hardcoded default,
+    """The profile's model when nothing else names one: config.yaml (single source of truth). Temporary AIAgents (e.g. /compress) otherwise use the hardcoded default,
     which fails under openai-codex."""
-    from hermes_cli.anon_auth import trial_model
     model_cfg = (config if config is not None else _load_gateway_config()).get("model", {})
     if isinstance(model_cfg, dict):
         model_cfg = model_cfg.get("default") or model_cfg.get("model")
-    return (model_cfg if isinstance(model_cfg, str) else "") or trial_model()
+    return (model_cfg if isinstance(model_cfg, str) else "")
 
 
 def _channel_override_lookup_keys(

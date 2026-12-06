@@ -433,4 +433,4 @@ def apply(record: Mapping[str, Any], event: Event, facts: Facts, *, now: float =
 
 def applies_to(tool: str) -> bool:
     """Whether a general tool's result can settle a beat (the hook's cheap pre-check)."""
-    return tool in ("set_theme", "manage_connections", "gui_tour")
+    return tool in ("set_theme", "gui_tour")

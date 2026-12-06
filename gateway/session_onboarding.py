@@ -86,9 +86,6 @@ async def start(connection, ref, params):
                                           retire)
         finally:
             discards.ids.difference_update(plan['replaced'])
-        if plan['claimed'] is not None:
-            from hermes_cli import free_tier_bootstrap
-            await asyncio.to_thread(free_tier_bootstrap.refresh_record)
         _withdraw_setup_cards(authority, [sid for sid in plan['replaced'] if sid not in deleted])
         chat = SessionRef(authority.profile_id, stored)
         await connection.resume(chat, {})
@@ -139,20 +136,19 @@ def _choose_run(authority, request):
 
 
 def _claim_before_run(*, assume_fresh):
-    """``onboarding.run: true`` on disk before the welcome-trial claim, so a crash after the claim still
+    """``onboarding.run: true`` on disk before the run starts, so a crash still
     opens onboarding next launch."""
-    from hermes_cli import anon_auth
+    from hermes_cli.main import _has_any_provider_configured
     from hermes_cli.onboarding_run import set_run
-    from hermes_cli.welcome_trial import claim_desktop_free_tier, provider_configured
-    if not anon_auth.on_local_desktop_backend():
+    from hermes_cli.process_identity import serves_local_desktop_now
+    if not serves_local_desktop_now():
         # A CLI or TUI holds a native ticket too: its start schedules nothing. A rerun (Settings, any
         # Desktop) never claims and never reaches here.
         raise _NoModelForTheRun('First-run onboarding starts only in the Desktop app on this machine.')
     set_run(True)
-    claimed = claim_desktop_free_tier(assume_fresh=assume_fresh)
-    if claimed is None and not (anon_auth.free_inference_active() or provider_configured()):
-        raise _NoModelForTheRun('The welcome trial is not available here, and no provider is set up.')
-    return claimed
+    if not _has_any_provider_configured():
+        raise _NoModelForTheRun('No provider is set up.')
+    return None
 
 
 async def _create_chat(connection):

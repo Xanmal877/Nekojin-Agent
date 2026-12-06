@@ -144,21 +144,6 @@ def _usage_route(session: dict) -> dict:
         return {}
 
 
-def _usage_on_nous_route(route: dict) -> bool:
-    """The /billing topup CTA applies to a Nous route only; another provider's session sees the balance alone."""
-    from agent.billing_links import is_nous_inference_route
-    return is_nous_inference_route(route.get("provider") or "", route.get("base_url") or "")
-
-
-def _usage_nous_fields(session: dict) -> dict:
-    """``session.usage``'s Nous fields: ``nous_route`` (the /billing topup CTA applies), plus the balance lines
-    whenever Nous is signed in (``nous_credits_usage_fields``, which never raises), in the session's scope."""
-    from agent.account_usage_nous import nous_credits_usage_fields
-    with _session_profile_runtime_scope(session):
-        nous_route = _usage_on_nous_route(_usage_route(session))
-        return {**nous_credits_usage_fields(session.get("agent"), nous_route=nous_route), "nous_route": nous_route}
-
-
 def _usage_account_blocks(session: dict) -> list[str]:
     """Provider limits then the Nous section (``nous_usage_lines``), as CLI/messaging /usage show them;
     neither needs an agent. Both read the session profile's credentials, unreadable outside its scope

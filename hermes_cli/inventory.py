@@ -858,29 +858,6 @@ def _reorder_canonical(rows: list[dict]) -> list[dict]:
     return canon + extras
 
 
-def _attach_nous_plan_usage(row: dict, *, warm: bool):
-    """Stamp ``plan_usage`` from the portal snapshot (window plans only) and return the PickerUsage (or
-    None). A cache-only open reads the last snapshot at any age: the 60s account cache has usually lapsed
-    by the time someone opens the composer menu. Accounts without a window plan get nothing."""
-    try:
-        from hermes_cli.model_picker_usage import nous_picker_usage
-        usage = nous_picker_usage(warm=warm, any_age=not warm)
-    except Exception:
-        logging.getLogger(__name__).debug("Nous plan usage unavailable", exc_info=True)
-        return None
-    if usage is not None:
-        row["plan_usage"] = usage.to_payload()
-        # Main's subscription-usage chip (`usage.windows`): the same gauge for a window
-        # plan, so it warns near a limit in the existing slot. Once an allowance is full the picker's limit
-        # line says it (with what happens next), so the chip would only repeat it; paused plans say so in
-        # the plan line.
-        if not usage.paused_reason and not row.get("usage") and not any(g.left_fraction <= 0.0 for g in usage.gauges):
-            windows = [_plan_usage_window(g) for g in usage.gauges if g.resets_at_ms]
-            if windows:
-                row["usage"] = {"windows": windows}
-    return usage
-
-
 def _plan_usage_window(g) -> dict:
     """One window-plan allowance in main's ``ProviderUsageWindow`` shape. The label is Hermes's row title
     (``Today``), like the other providers' English window labels."""

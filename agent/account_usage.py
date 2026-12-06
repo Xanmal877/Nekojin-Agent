@@ -104,12 +104,7 @@ def _reset_phrase(dt: Optional[datetime]) -> str:
     """``resets in 23h`` — no wall-clock stamp (those wrap and collide in the TUI)."""
     if not dt:
         return "resets soon"
-    try:
-        from hermes_cli.model_picker_usage import format_resets_in
-        return format_resets_in(int(dt.timestamp() * 1000))
-    except Exception:
-        logger.debug("Reset phrase formatting failed", exc_info=True)
-        return f"resets {_format_reset(dt)}"
+    return f"resets {_format_reset(dt)}"
 
 
 def render_account_usage_lines(snapshot: Optional[AccountUsageSnapshot], *, markdown: bool = False) -> list[str]:
@@ -161,12 +156,7 @@ def _render_usage_window_lines(snapshot: AccountUsageSnapshot) -> list[str]:
             base = f"{label}  unavailable"
         else:
             used = max(0.0, min(100.0, float(window.used_percent))) / 100.0
-            try:
-                from hermes_cli.model_picker_usage import format_percent_used, render_bar
-                bar, pct = render_bar(used), format_percent_used(used)
-            except Exception:
-                logger.debug("Usage bar rendering failed", exc_info=True)
-                bar, pct = "", f"{int(used * 100)}%"
+            bar, pct = "", f"{int(used * 100)}%"
             base = f"{label}  {bar}  {pct} used" if bar else f"{label}  {pct} used"
         if window.reset_at:
             base += f"  ·  {_reset_phrase(window.reset_at)}"
@@ -729,18 +719,3 @@ def fetch_account_usage(
     remember_account_usage(provider, snapshot, identity_id=identity_id, base_url=base_url,
                            started_monotonic=started)
     return snapshot
-
-
-# Published plugin API (hermes_cli/data/plugin_api.json lists this whole module): names that moved to the Nous
-# sibling stay importable here; catalog plugins import build_credits_view and build_nous_credits_snapshot.
-# Bottom of the file because the sibling late-imports this facade.
-from agent.usage_gauges import BP_FULL
-from agent.account_usage_nous import (
-    CreditsView,
-    apply_header_gauge,
-    build_credits_view,
-    build_nous_credits_snapshot,
-    nous_credits_lines,
-    nous_credits_usage_fields,
-    nous_credits_view,
-)

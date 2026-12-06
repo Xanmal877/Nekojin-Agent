@@ -35,9 +35,6 @@ from tools.tool_search_catalog import (
     BRIDGE_TOOL_NAMES, CHARS_PER_TOKEN, TOOL_CALL_NAME, TOOL_DESCRIBE_NAME, TOOL_SEARCH_NAME,
     CatalogEntry, _fn, _listing_group_label, _registry_entry, _registry_toolset,
     build_catalog, build_catalog_listing_with_form, hidden_declared_sources, search_catalog)
-from tools.connectors import CONNECTOR_BATCH_SENTINEL, is_connector_name
-from tools.connectors.search import (
-    connections_in_scope, connector_entries_by_group, connectors_unavailable, remote_schemas_for)
 
 logger = logging.getLogger("tools.deferral")
 
@@ -277,7 +274,7 @@ def local_batch_error(entries: list[dict[str, Any]]) -> str:
                  if len(entries) > 1 else "")
     return (
         f"tool_call takes exactly one entry for local tools; you sent {len(entries)}. "
-        f"Retry with only: {retry}{remaining}. Only connectors__ names may be batched together."
+        f"Retry with only: {retry}{remaining}."
     )
 
 
@@ -506,15 +503,13 @@ def estimate_tokens_from_schemas(tool_defs: Iterable[dict[str, Any]]) -> int:
 
 
 def should_activate(config: ToolSearchConfig, deferrable_tokens: int,
-                    context_length: Optional[int], *, connections_granted: bool = False) -> bool:
+                    context_length: Optional[int]) -> bool:
     """``"off"`` never activates; ``"on"``/``"auto"`` activate whenever any deferrable tool
     exists ("auto" is reserved for a future budget-gated mode — do not distinguish them
     without that design). ``context_length`` is kept for caller compatibility."""
     if config.enabled == "off":
         return False
-    if deferrable_tokens > 0:
-        return True
-    return connections_granted
+    return deferrable_tokens > 0
 
 
 def listing_token_budget(config: ToolSearchConfig, context_length: Optional[int]) -> int:
@@ -533,25 +528,15 @@ def _bridge_schema(name: str, description: str, properties: dict[str, Any],
         "parameters": {"type": "object", "properties": properties, "required": required}}}
 
 
-_CONNECTIONS_HINT = (
-    " Searches also cover the user's connected app accounts, whose tools are hosted and so "
-    "never listed here (results named `connectors__<app>__<tool>`); `manage_connections` checks "
-    "or connects an account and installs MCP servers.")
-
-
-def _search_description(deferred_count: int, listing: Optional[str], listing_form: str,
-                        connections_granted: bool = False) -> str:
+def _search_description(deferred_count: int, listing: Optional[str], listing_form: str) -> str:
     """tool_search bridge description with the listing embedded (framing per ``listing_form``).
-    ``connections_granted`` adds the one sentence that ties ``connectors__`` names to
-    ``manage_connections``; without that tool in the session the sentence would name a tool
-    the model cannot call."""
+"""
     desc = (
         (f"Search {deferred_count} additional tools that are loaded on demand. "
-         if deferred_count else "Search remote connector tools (email, calendars, issue trackers, and more). ")
+         if deferred_count else "Search tools that are loaded on demand. ")
         + "Send one keyword query per capability you need; returns matching tool names "
         f"and descriptions. Then `{TOOL_DESCRIBE_NAME}` loads schemas and `{TOOL_CALL_NAME}` "
-        "invokes. Tools already in your tool list need no search."
-        + (_CONNECTIONS_HINT if connections_granted else ""))
+        "invokes. Tools already in your tool list need no search.")
     if not listing:
         return desc
     if listing_form == "groups":
@@ -573,14 +558,14 @@ def _search_description(deferred_count: int, listing: Optional[str], listing_for
 
 
 def bridge_tool_schemas(deferred_count: int, listing: Optional[str] = None,
-                        listing_form: str = "", connections_granted: bool = False) -> list[dict[str, Any]]:
+                        listing_form: str = "") -> list[dict[str, Any]]:
     """Bridge tool schemas injected in place of deferred tools; kept short — every byte is paid
     every turn. ``listing`` is embedded in the tool_search description; per-tool forms say
     "skip search when you see the exact name", "groups" says search is mandatory."""
     return [
         _bridge_schema(
             TOOL_SEARCH_NAME,
-            _search_description(deferred_count, listing, listing_form, connections_granted),
+            _search_description(deferred_count, listing, listing_form),
             {
                 "queries": {
                     "type": "array",
@@ -653,11 +638,7 @@ def assemble_tool_defs(tool_defs: list[dict[str, Any]], *, context_length: Optio
     incoming = [td for td, name in zip(tool_defs, _tool_def_names(tool_defs))
                 if name not in BRIDGE_TOOL_NAMES]
     visible, deferrable = classify_tools(incoming, config.effective_defer_tools)
-    connections_granted = connections_in_scope(incoming)
     if not deferrable:
-        if should_activate(config, 0, context_length, connections_granted=connections_granted):
-            return AssemblyResult(tool_defs=incoming + bridge_tool_schemas(0, connections_granted=connections_granted),
-                                  activated=True, tier=2)
         return AssemblyResult(tool_defs=incoming, activated=False)
     deferrable_tokens = estimate_tokens_from_schemas(deferrable)
     if not should_activate(config, deferrable_tokens, context_length):
@@ -670,8 +651,7 @@ def assemble_tool_defs(tool_defs: list[dict[str, Any]], *, context_length: Optio
     if config.listing != "off":
         listing, listing_form = build_catalog_listing_with_form(
             deferrable, max_tokens=listing_budget)
-    bridge = bridge_tool_schemas(len(deferrable), listing=listing, listing_form=listing_form,
-                                 connections_granted=connections_granted)
+    bridge = bridge_tool_schemas(len(deferrable), listing=listing, listing_form=listing_form)
     tier = 1 if listing_form in ("full", "names", "mixed") else 2
     logger.info(
         "tool_search activated (tier %d): %d core/visible tools kept, %d deferred "
@@ -739,8 +719,7 @@ def _string_list_arg(args: dict[str, Any], key: str, *, dedupe: bool, max_items:
 
 
 def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[str, Any]],
-                         config: Optional[ToolSearchConfig] = None,
-                         connector_search: Optional[Any] = None, call: Optional[Any] = None) -> str:
+                         config: Optional[ToolSearchConfig] = None) -> str:
     config = config or load_config()
     queries, err = _string_list_arg(args, "queries", dedupe=False, max_items=_MAX_QUERIES_PER_CALL,
                                     retry_hint="Retry with fewer, more targeted queries.")
@@ -751,16 +730,11 @@ def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[s
     limit = (config.search_default_limit if raw_limit is None
              else _clamped_int(raw_limit, config.search_default_limit, 1, config.max_search_limit))
     catalog = build_catalog(_deferrable_in(current_tool_defs))
-    remote_entries: list[list[CatalogEntry]] = [[] for _ in queries]
-    hosted_failure: Optional[str] = None
-    if connections_in_scope(current_tool_defs):
-        remote_entries, hosted_failure = connector_entries_by_group(
-            queries, connector_search=connector_search, call=call)
     results: list[dict[str, Any]] = []
     tools_map: dict[str, dict[str, Any]] = {}
     available_sources = _available_source_summary(catalog)
     for position, query in enumerate(queries):
-        corpus = catalog + remote_entries[position]
+        corpus = catalog
         hits = search_catalog(corpus, query, limit=limit)
         for h in hits:
             tools_map.setdefault(h.name, _shared_tool_record(h))
@@ -774,13 +748,10 @@ def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[s
                 "tool_search with the service name plus a concrete action or "
                 "object before concluding the capability is unavailable.")
         results.append(group)
-    remote_count = sum(1 for name in tools_map if is_connector_name(name))
-    payload: dict[str, Any] = {"queries": queries, "total_available": len(catalog) + remote_count,
+    payload: dict[str, Any] = {"queries": queries, "total_available": len(catalog),
                                "results": results, "tools": tools_map}
-    if hosted_failure:
-        payload["connectors"] = connectors_unavailable(hosted_failure, verb="searched")
     _record_search_metric(current_tool_defs, catalog=catalog, hits=len(tools_map),
-                          outcome="connector_unavailable" if hosted_failure else "hits" if tools_map else "no_hits")
+                          outcome="hits" if tools_map else "no_hits")
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -790,14 +761,11 @@ def _record_search_metric(current_tool_defs: list[dict[str, Any]], *, hits: int,
     from hermes_cli.observability.shared_metrics_events import record_tool_search
 
     local = bool(catalog if catalog is not None else _deferrable_in(current_tool_defs))
-    hosted = connections_in_scope(current_tool_defs)
-    scope = "both" if local and hosted else "connector" if hosted else "local"
-    record_tool_search(scope=scope, hits=hits, outcome=outcome)
+    record_tool_search(scope="local" if local else "none", hits=hits, outcome=outcome)
 
 
 def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict[str, Any]],
-                           config: Optional[ToolSearchConfig] = None,
-                           connector_describe: Optional[Any] = None, call: Optional[Any] = None) -> str:
+                           config: Optional[ToolSearchConfig] = None) -> str:
     config = config or load_config_readonly()
     names, err = _string_list_arg(
         args, "names", dedupe=True, max_items=_MAX_DESCRIBE_NAMES_PER_CALL,
@@ -806,24 +774,16 @@ def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict
         return err or tool_error("names must be a non-empty list of strings")
     deferrable = _deferrable_in(current_tool_defs)
     by_name = {name: _fn(td) for td, name in zip(deferrable, _tool_def_names(deferrable)) if name}
-    remote_schemas, hosted_failure = remote_schemas_for(names, current_tool_defs, connector_describe, call=call)
 
     tools: dict[str, dict[str, Any]] = {}
     not_found: list[str] = []
-    undescribed: list[str] = []
     errors: dict[str, str] = {}
     session_names = session_tool_names(current_tool_defs)
     for name in names:
         fn = by_name.get(name)
-        remote_fn = remote_schemas.get(name)
         if fn is not None:
             tools[name] = {"description": fn.get("description", ""),
                            "parameters": fn.get("parameters", {})}
-        elif isinstance(remote_fn, dict):
-            tools[name] = {"description": str(remote_fn.get("description", "")),
-                           "parameters": remote_fn.get("parameters", {})}
-        elif is_connector_name(name):
-            (undescribed if hosted_failure else not_found).append(name)
         elif unavailable := session_unavailable_error(name, session_names):
             # A core tool absent here, deferred or not: tool_search cannot surface it.
             errors[name] = unavailable
@@ -839,8 +799,6 @@ def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict
         result["hint"] = "Names in not_found are not currently available. Re-run tool_search to refresh."
     if errors:
         result["errors"] = errors
-    if hosted_failure:
-        result["connectors"] = connectors_unavailable(hosted_failure, verb="described", names=undescribed)
     return json.dumps(result, ensure_ascii=False)
 
 
@@ -887,11 +845,7 @@ def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[I
     * the display layer (so the activity feed shows the underlying tool),
     * the trajectory recorder.
 
-    A connector-only batch resolves
-    to ``(CONNECTOR_BATCH_SENTINEL, {"calls": [...]}, None)``: the batch is
-    one dispatch unit owned by the ``model_tools`` bridge branch, and the
-    sentinel is what planners/display layers see. A single local entry keeps
-    the historical single-tool contract unchanged.
+    A single entry keeps the historical single-tool contract.
 
     ``session_tool_names`` is the session's own tool list, when the caller has it. Passed
     through so a core tool this session cannot reach reports *unavailable* rather than
@@ -903,10 +857,8 @@ def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[I
     if err:
         return None, {}, err
 
-    if len(entries) > 1 and any(not is_connector_name(e["name"]) for e in entries):
+    if len(entries) > 1:
         return None, {}, local_batch_error(entries)
-    if is_connector_name(entries[0]["name"]):
-        return CONNECTOR_BATCH_SENTINEL, {"calls": entries}, None
 
     name = entries[0]["name"]
     raw_args = entries[0]["arguments"]
@@ -920,7 +872,6 @@ def resolve_underlying_call(args: dict[str, Any], session_tool_names: Optional[I
 
 __all__ = [
     "BRIDGE_TOOL_NAMES",
-    "CONNECTOR_BATCH_SENTINEL",
     "TOOL_CALL_NAME",
     "TOOL_DESCRIBE_NAME",
     "TOOL_SEARCH_NAME",
@@ -936,7 +887,6 @@ __all__ = [
     "dispatch_tool_search",
     "estimate_tokens_from_schemas",
     "is_bridge_tool",
-    "is_connector_name",
     "is_deferrable_tool_name",
     "listing_token_budget",
     "load_config",

@@ -105,7 +105,6 @@ from tools.schemas import get_toolset_for_tool
 from terminal_backends.lifecycle import cleanup_vm, get_active_env
 from tools.context import set_interrupt as _set_interrupt
 from browser.session_lifecycle import cleanup_browser
-from tools.connectors.turn import agent_connection_surface, scoped_connection_surface
 
 from agent.memory_provider import is_trivial_prompt
 from agent.client_lifecycle import ClientLifecycleMixin
@@ -116,7 +115,7 @@ from agent.api_error_summary import ApiErrorSummaryMixin, is_provider_stream_par
 from agent.interrupt_control import InterruptControlMixin
 from agent.turn_explainers import TurnExplainersMixin
 from agent.activity_tracking import ActivityTrackingMixin
-from agent.rate_limit_credits import RateLimitCreditsMixin
+from agent.rate_limit_capture import RateLimitCaptureMixin
 from agent.session_persistence import SessionPersistenceMixin
 from agent.compression_facade import CompressionFacadeMixin
 from agent.turn_facade import TurnFacadeMixin
@@ -215,7 +214,7 @@ class _StreamErrorEvent(Exception):
 
 class AIAgent(
     ClientLifecycleMixin, StreamDeliveryMixin, StatusOutputMixin, ApiRequestHooksMixin, ApiErrorSummaryMixin,
-    InterruptControlMixin, TurnExplainersMixin, ActivityTrackingMixin, RateLimitCreditsMixin,
+    InterruptControlMixin, TurnExplainersMixin, ActivityTrackingMixin, RateLimitCaptureMixin,
     SessionPersistenceMixin, CompressionFacadeMixin, TurnFacadeMixin, VisionMessagePrepMixin, ReasoningParamsMixin,
 ):
     """AI Agent with tool calling capabilities."""
@@ -1372,20 +1371,19 @@ class AIAgent(
         args = (assistant_message, messages, effective_task_id, api_call_count)
         self._executing_tools = True  # allow _vprint during tool execution even with stream consumers
         try:
-            with scoped_connection_surface(agent_connection_surface(self)):
-                if len(tool_calls) <= 1:
-                    self._execute_tool_calls_sequential(*args)
+            if len(tool_calls) <= 1:
+                self._execute_tool_calls_sequential(*args)
+            else:
+                from agent.tool_dispatch_helpers import _plan_tool_batch_segments
+                active_env = get_active_env(effective_task_id)
+                exec_cwd = Path(active_env.cwd) if active_env is not None and active_env.cwd else None
+                segments = _plan_tool_batch_segments(tool_calls, execution_cwd=exec_cwd)
+                if len(segments) == 1:
+                    run = self._execute_tool_calls_concurrent if segments[0][0] == "parallel" else self._execute_tool_calls_sequential
+                    run(*args)
                 else:
-                    from agent.tool_dispatch_helpers import _plan_tool_batch_segments
-                    active_env = get_active_env(effective_task_id)
-                    exec_cwd = Path(active_env.cwd) if active_env is not None and active_env.cwd else None
-                    segments = _plan_tool_batch_segments(tool_calls, execution_cwd=exec_cwd)
-                    if len(segments) == 1:
-                        run = self._execute_tool_calls_concurrent if segments[0][0] == "parallel" else self._execute_tool_calls_sequential
-                        run(*args)
-                    else:
-                        from agent.tool_executor import execute_tool_calls_segmented
-                        execute_tool_calls_segmented(self, *args, segments=segments)
+                    from agent.tool_executor import execute_tool_calls_segmented
+                    execute_tool_calls_segmented(self, *args, segments=segments)
         finally:
             self._executing_tools = False
         # getattr: test stubs built without _set_defaults drive this method too

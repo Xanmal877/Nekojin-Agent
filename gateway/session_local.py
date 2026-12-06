@@ -344,13 +344,9 @@ def stage_local_session(authority, actor, params, *, trusted_policy=None, truste
                 sort_keys=True))
         marks = {LOCAL_DESKTOP_CHAT: True} if desktop_local and policy.source == 'gui' else {}
         if policy.model is None:
-            from hermes_cli.anon_auth import GUEST_MODEL
             # Owner-filled like the profile default, so the client's request (and its exact retry) stays as sent.
             entry_model = entry_default_model(params, config)
             policy = replace(policy, model=entry_model or _resolve_gateway_model(policy.config()) or None)
-            if not entry_model and policy.model == GUEST_MODEL:
-                # Follows its profile, so the provider the user connects later replaces the trial model.
-                marks[FOLLOW_ADOPTED] = True
         if marks:
             import json
             policy = replace(policy, config_json=json.dumps({**json.loads(policy.config_json), **marks}))
@@ -440,10 +436,7 @@ def _lazy_model(authority, policy):
     if (policy is None or json.loads(policy.request_json).get('model')
             or str(policy.provider or '').strip().lower() not in {'', 'auto'}):
         return model
-    from gateway.session_authorities import owner_scope
-    from hermes_cli.anon_auth import GUEST_MODEL, free_tier_route
-    with owner_scope(authority):
-        return GUEST_MODEL if free_tier_route() else model
+    return model
 
 
 def _resolved_provider_identity(provider, requested_provider, base_url, model, *, config=None):

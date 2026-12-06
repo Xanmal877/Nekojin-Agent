@@ -29,7 +29,7 @@ _DM_CHAT_TYPES = frozenset({"dm", "direct", "private", ""})
 # (/model --runtime), ``status-egress`` (the egress block of /status), ``help-pages`` (/help <page>).
 # A list written before the fold still names the retired command: it grants what replaced it.
 _RETIRED_COMMAND_KEYS = {"subgoal": "goal-add", "codex-runtime": "model-runtime", "egress": "status-egress",
-                         "commands": "help-pages", "topup": "billing"}
+                         "commands": "help-pages"}
 
 
 def display_command(key: str) -> str:

@@ -717,8 +717,7 @@ class GatewayTurnPersistenceMixin:
         Every other reply is returned unchanged."""
         if not (agent_result.get("usage_window_message") and response):
             return response
-        from agent.plan_limits import chat_refusal_wording
-        return chat_refusal_wording(response, agent_result.get("failure_resets_at"))
+        return response
 
     async def _deliver_turn_response_then_limit_offer(
         self, event, source, session_entry, session_key, run_generation,
@@ -733,9 +732,6 @@ class GatewayTurnPersistenceMixin:
         if (delivered or agent_result.get("already_sent")) and not intentional_silence:
             self._note_bot_reply(source)
         self._hold_bot_chain_after_failure(source, agent_result)
-        if isinstance(agent_result.get("usage_limit"), dict):
-            self._schedule_usage_limit_offer(event, agent_result["usage_limit"], session_key=session_key,
-                                             generation=run_generation)
         return delivered
 
     async def _ledger_uncertain_streamed_final(self, event, session_key, response, adapter) -> bool:

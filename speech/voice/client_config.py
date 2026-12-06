@@ -180,19 +180,15 @@ def _resolve_tts_client_config() -> dict[str, Any]:
     min_len = SentenceChunker.from_config(tts_config).min_len
 
     if provider == "openai":
-        # Covers the direct-key, custom-base_url, and Nous-managed selections.
+        # Covers the direct-key and custom-base_url selections.
         try:
-            api_key, base_url, is_managed = tts_tool_openai._resolve_openai_audio_client_config()
+            api_key, base_url = tts_tool_openai._resolve_openai_audio_client_config()
         except ValueError as exc:
             return _relay(f"openai resolution failed: {exc}")
         oai = _section(tts_config, "openai")
         model = oai.get("model") or tts_tool_openai.DEFAULT_OPENAI_MODEL
         config_base = oai.get("base_url")
         base_url = config_base or base_url
-        # The managed gateway only proxies MANAGED_OPENAI_TTS_MODELS — same
-        # coercion text_to_speech applies server-side.
-        if is_managed and not config_base and model not in tts_tool_openai.MANAGED_OPENAI_TTS_MODELS:
-            model = tts_tool_openai.DEFAULT_OPENAI_MODEL
         speed_default = tts_config.get("speed", 1.0) if isinstance(tts_config, dict) else 1.0
         try:
             speed = float(oai.get("speed", speed_default))

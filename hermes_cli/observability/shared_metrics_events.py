@@ -52,7 +52,10 @@ def record_slash_command(*, command: str, surface: str) -> None:
 
 
 def record_tool_search(*, scope: str, hits: int, outcome: str) -> None:
-    from .shared_metrics_connectors import tool_search_fields
+    def tool_search_fields(*, scope: str, hits: int, outcome: str) -> dict[str, str] | None:
+        if scope not in contract.TOOL_SEARCH_SCOPES or outcome not in contract.TOOL_SEARCH_OUTCOMES:
+            return None
+        return {"hits_bucket": contract.count_bucket(hits), "outcome": outcome, "scope": scope}
 
     _emit(contract.TOOL_SEARCH_MARK, tool_search_fields, scope=scope, hits=hits, outcome=outcome)
 

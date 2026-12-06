@@ -150,46 +150,12 @@ def _get(path: str) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def portal_agents_url() -> str:
-    """The Portal this instance signs in to (operator override, stored login, then default)."""
-    from hermes_cli.auth import get_provider_auth_state
-    from hermes_cli.auth_nous import _nous_portal_base_url
-
-    return f"{_nous_portal_base_url(get_provider_auth_state('nous') or {})}/agents"
-
-
-def managed_by() -> str:
-    """``portal`` when the Portal access setting governs this agent, else ``connector``.
-
-    A connector that does not serve access grants (no route: 404) has no Portal setting either."""
-    try:
-        payload = _get("/manage/access/list")
-    except RelayLinkError as exc:
-        if exc.status == 404:
-            return "connector"
-        raise
-    return "portal" if payload.get("managedBy") == "portal" else "connector"
-
-
-def _managed_by_for_listing() -> str:
-    # The list must not disappear when only this question fails: minting re-asks and refuses.
-    try:
-        return managed_by()
-    except RelayLinkError:
-        return "unknown"
-
-
 def request_link(platform: str) -> dict[str, Any]:
     """Mint a one-time code that binds the chat account which DMs it to this instance."""
     from gateway.relay import relay_fronted_platforms
 
     if platform not in relay_fronted_platforms():
         raise RelayLinkError("platform_not_fronted", f"Team Gateway does not carry {platform} on this instance.")
-    if managed_by() == "portal":
-        raise RelayLinkError(
-            "managed_by_portal",
-            "Accounts for this agent are linked from Nous Portal: open the agent there and use Message platforms.",
-            409)
     payload = _post("/manage/link", {"platform": platform})
     code = str(payload.get("code") or "").strip()
     if not code:
@@ -212,7 +178,7 @@ def link_status() -> dict[str, Any]:
     payload = _post("/manage/link-status", {"platforms": platforms}) if platforms else {}
     accounts = {row.get("platform"): row.get("accounts") or []
                 for row in payload.get("statuses") or [] if isinstance(row, dict)}
-    return {"managed_by": _managed_by_for_listing() if platforms else "connector", "portal_url": portal_agents_url(),
+    return {"managed_by": "connector",
             "platforms": [{"platform": p, "bot_url": shared_bot_url(p), "accounts": accounts.get(p, [])}
                           for p in platforms]}
 

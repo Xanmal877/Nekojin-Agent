@@ -138,31 +138,6 @@ def _install_process_sinks() -> None:
     _process_sinks_installed = True
 
 
-def _install_connection_hook() -> None:
-    """``connection.update`` for an operation opened by one of our turns, on the session that owns it (same session key and profile, as the sidecar matches its own); any other operation goes to the hook this one wraps (the sidecar's, for its own sessions). Re-wraps whenever another hook replaced it, so install order does not matter."""
-    from tools.connectors.operation import ConnectionOperation
-    previous = ConnectionOperation.on_change
-    if getattr(previous, "_local_desktop_ui", False):
-        return
-
-    def on_change(operation, change, snapshot):
-        from hermes_constants import hermes_home_key
-        with _lock:
-            route = _process_routes.get(operation.session_key)
-        live = route[0].sessions.get(route[1]) if route is not None else None
-        if route is None or live is None or hermes_home_key(route[0].profile_id) != operation.profile_key:
-            if previous is not None:
-                previous(operation, change, snapshot)
-            return
-        from tui_gateway.connector_payload import connector_ui_payload
-        payload = {**snapshot, "settled": snapshot.get("settled_at") is not None, **(change or {}),
-                   "owner": {"type": "session", "session_id": route[1]}}
-        live.event_stream.publish(route[1], connector_ui_payload(payload), event_type="connection.update")
-
-    on_change._local_desktop_ui = True
-    ConnectionOperation.on_change = staticmethod(on_change)
-
-
 def _move_workspace(task_id, path):
     """``desktop_project``'s move for a turn of ours: None when *task_id* is not one (another host's
     session), False when its chat is gone, True when the chat is already there, else ``"pending"``:
@@ -319,7 +294,6 @@ def wire(turn, agent):
     try:
         _install_emitter()
         _install_process_sinks()
-        _install_connection_hook()
         _install_workspace_hook()
     except Exception:  # health: allow BLE001 -- the window bridges are optional; the turn must run
         logger.warning("Desktop UI sink install failed", exc_info=True)

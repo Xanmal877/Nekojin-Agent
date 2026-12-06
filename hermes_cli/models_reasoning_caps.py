@@ -276,20 +276,6 @@ _OPENROUTER_CAPS = _CapsSource(
     "_openrouter_caps_disk_checked", "_openrouter_caps_warm_started",
     lambda: _OPENROUTER_CATALOG_URL,
 )
-# Nous Portal serves OpenRouter's catalog schema, so the same parser and contract apply. Its own
-# cache because the two catalogs list different models (and different capabilities for shared ids).
-_NOUS_CAPS = _CapsSource(
-    "_nous_reasoning_caps_cache", "_nous_reasoning_caps_failed_at",
-    "_nous_caps_disk_checked", "_nous_caps_warm_started",
-    lambda: nous_catalog_url(), vision_refreshed="_nous_caps_vision_refreshed", per_profile=True,
-)
-
-
-def nous_catalog_url() -> str:
-    """The Portal ``/v1/models`` URL for the endpoint we actually talk to (``NOUS_INFERENCE_BASE_URL``
-    → resolved credential base → prod), so a staging profile reads staging's capabilities."""
-    from hermes_cli.models_pricing import _resolve_nous_pricing_credentials
-    return f"{_resolve_nous_pricing_credentials()[1]}/v1/models"
 
 
 # Live-catalog metadata first (ported from PrimeIntellect-ai/prime-agent#1258): OpenRouter's /v1/models
@@ -304,49 +290,6 @@ def openrouter_model_reasoning_capabilities(
     """Live-catalog reasoning capabilities for an OpenRouter model (tri-state, see module doc).
     CACHE-ONLY by default — safe on per-request hot paths (never blocks on HTTP)."""
     return _model_caps(_OPENROUTER_CAPS, model_id, timeout=timeout, allow_fetch=allow_fetch)
-
-
-def nous_model_reasoning_capabilities(
-    model_id: Optional[str], *, timeout: float = 6.0, allow_fetch: bool = False,
-) -> Optional[dict[str, Any]]:
-    """Nous Portal counterpart of :func:`openrouter_model_reasoning_capabilities`; warm the cache
-    with :func:`warm_nous_reasoning_caps_async` from hot paths."""
-    return _model_caps(_NOUS_CAPS, model_id, timeout=timeout, allow_fetch=allow_fetch)
-
-
-def nous_model_supports_vision(
-    model_id: Optional[str], *, timeout: float = 6.0, allow_fetch: bool = False,
-) -> Optional[bool]:
-    """Whether the Portal serves *model_id* with image input, from the same ``/v1/models`` catalog
-    (tri-state: None = the catalog is unavailable or does not list the model's modalities).
-
-    The Portal is the authority for what its own route accepts: models.dev has no Nous catalog, and
-    a vendor's catalog can lack the exact id the Portal serves. A mirror written before modalities
-    were recorded holds no verdict for any model, so with *allow_fetch* it is refetched rather than
-    answering "unknown" until its TTL, or for the life of a long-running process. One successful
-    read per process settles it: a catalog that really lists no modalities is not asked again, and
-    images that arrive together wait for that one read instead of each starting their own.
-    """
-    model = str(model_id or "").strip()
-    if not model:
-        return None
-    src = _NOUS_CAPS
-    _drop_caps_from_other_endpoint(src)
-    if allow_fetch and not src.get("vision_refreshed"):
-        caps_by_id = src.get("cache")
-        if caps_by_id is None or not _records_vision(caps_by_id):
-            with _vision_read_lock():
-                caps_by_id = _caps_cached(src)
-                if _needs_vision_read(src, caps_by_id):
-                    fresh = _fetch_caps(src, timeout=timeout, force=caps_by_id is not None)
-                    if fresh is not None:
-                        src.set("vision_refreshed", True)
-                        caps_by_id = fresh
-    else:
-        caps_by_id = _caps_cached(src)
-    entry = caps_by_id.get(model) if caps_by_id is not None else None
-    verdict = entry.get("supports_vision") if isinstance(entry, dict) else None
-    return verdict if isinstance(verdict, bool) else None
 
 
 _VISION_READ_LOCKS: dict[str, threading.Lock] = {}
@@ -396,7 +339,3 @@ def warm_openrouter_reasoning_caps_async() -> None:
     """Warm the OpenRouter reasoning-capability cache in the background."""
     _warm_caps_async(_OPENROUTER_CAPS)
 
-
-def warm_nous_reasoning_caps_async() -> None:
-    """Nous Portal counterpart of :func:`warm_openrouter_reasoning_caps_async`."""
-    _warm_caps_async(_NOUS_CAPS)

@@ -73,15 +73,6 @@ def gateway_home() -> Path:
     return _gateway_home(get_hermes_home())
 
 
-def nous_signed_in() -> bool:
-    """Whether this home holds a Nous account to register sign-in under (a free-tier guest has none).
-    Refresh-free: it reads the auth store and never spends a refresh token."""
-    from hermes_cli.auth_nous import get_nous_auth_status_local
-
-    status = get_nous_auth_status_local()
-    return bool(status.get("logged_in") and not status.get("free_tier"))
-
-
 def _registration(home: Path) -> dict:
     """*home*'s registration record, or ``{}`` when there is none or it cannot be read."""
     from utils import read_json_or_empty
@@ -158,41 +149,6 @@ def sign_in_address(home: Path, bound_host: str, port: int, public_url: str) -> 
     return own, (f"Nous sign-in that Settings → Web Access registered returns to {registered}, but the Webapp "
                  f"now listens on {own}, so Nous sign-in cannot finish there. Sign in with a password provider, "
                  f"or set {changed} back to that address and restart the gateway.")
-
-
-def _register_nous_sign_in(callback_url: str) -> None:
-    """Register Web Access's own portal client with *callback_url*, or update it in place, as
-    ``hermes dashboard register --redirect-uri`` does for the dashboard's. It never sends the
-    dashboard's client id and writes nothing to ``.env``: the Portal may replace a client's redirect
-    URI on every registration. The same callback for the same client and Portal is never posted
-    twice, so a start with nothing changed asks the Portal nothing."""
-    from hermes_cli.auth import resolve_nous_access_token
-    from hermes_cli.dashboard_register import (
-        _generate_dashboard_name,
-        _register_self_hosted_client,
-        _resolve_portal_base_url,
-    )
-    from hermes_constants import get_hermes_home
-    from utils import atomic_write_text
-
-    home = get_hermes_home()
-    portal = _resolve_portal_base_url(os.environ.get("HERMES_DASHBOARD_PORTAL_URL"))
-    own = sign_in_client(home)
-    existing = own[0] if own and own[1] == portal else None
-    if existing and _registration(home).get("callback") == callback_url:
-        return
-    try:
-        result = _register_self_hosted_client(
-            access_token=resolve_nous_access_token(),
-            portal_base_url=portal,
-            name=None if existing else f"webapp_{_generate_dashboard_name()}",
-            custom_redirect_uri=callback_url, existing_client_id=existing)
-    except Exception as exc:
-        raise WebappAccessError(f"Couldn't register Nous sign-in: {exc}") from exc
-    path = home / _REGISTRATION_PATH
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    record = {"own_client": True, "portal": portal, "client_id": str(result["client_id"]), "callback": callback_url}
-    atomic_write_text(path, json.dumps(record) + "\n", mode=0o600)
 
 
 def plan(mode: str, public_url: Optional[str] = None) -> tuple[str, Optional[int], str, str]:

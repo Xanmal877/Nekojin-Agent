@@ -820,7 +820,7 @@ def auto_title_session(
         # This thread starts AFTER the turn's ambient context was reset; republish it so the call carries
         # the same Portal ``conversation=`` tag (root-of-lineage) and bills usage to this session.
         from agent.aux_accounting import set_accounting_context
-        from agent.portal_tags import set_conversation_context
+        from agent.conversation_scope import set_conversation_context
         conversation_id = session_id
         with suppress(Exception):
             conversation_id = (persistence.lineage.conversation_root(session_id) if persistence is not None

@@ -541,21 +541,6 @@ def _resolve_assignment_credentials(model_cfg: dict, provider: str, provider_ent
         model_cfg["api_key"] = raw_key if raw_key.startswith("${") and raw_key.endswith("}") else provider_entry["api_key"]
 
 
-def _apply_nous_gateway_defaults(cfg: dict) -> list:
-    """Mirror the CLI's post-model-selection behaviour when switching main to Nous: route
-    *unconfigured* tools through the Nous Tool Gateway. Purely additive — tools with a direct
-    key or explicit backend are skipped. Failures never block saving the assignment."""
-    try:
-        from hermes_cli.nous_subscription import apply_nous_managed_defaults
-        from tools.toolsets import _get_platform_tools
-
-        enabled = _get_platform_tools(cfg, "cli", include_default_mcp_servers=False)
-        return sorted(apply_nous_managed_defaults(cfg, enabled_toolsets=enabled, force_fresh=True))
-    except Exception:
-        _log.debug("apply_nous_managed_defaults skipped", exc_info=True)
-        return []
-
-
 def _endpoint_known_to_config(cfg: dict, base_url: str) -> bool:
     """True when *base_url* is already an endpoint fact in *cfg*: the inline ``model.base_url``,
     a ``providers.<slug>`` entry, or a ``custom_providers`` row. Comparison is trailing-slash

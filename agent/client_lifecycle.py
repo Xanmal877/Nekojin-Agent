@@ -124,7 +124,7 @@ def _prepared_pool_key(provider: Any, entry: Any, api_key: str) -> str:
 
     A provider profile may exchange the row's secret and move ``entry.base_url`` to the account's own
     endpoint (an Enterprise Copilot seat); skipping it pairs the token with the row's stale public URL (#61746)."""
-    if not api_key or not provider or provider == "nous":  # Nous rows are refreshed by the pool itself
+    if not api_key or not provider:
         return api_key
     from providers import get_provider_profile
     profile = get_provider_profile(str(provider))
@@ -702,95 +702,10 @@ class ClientLifecycleMixin:
             return False
         return self._adopt_openai_credentials(api_key, base_url, reason=f"{self.provider}_credential_refresh")
 
-    @_credential_locked
-    def _try_refresh_nous_client_credentials(self, *, force: bool = True, require_account: str | None = None) -> bool:
-        # Portal serves anthropic/* on the native Messages route, so either client kind may hold the expiring JWT.
-        if self.provider != "nous" or self.api_mode not in ("chat_completions", "anthropic_messages"):
-            return False
-        try:
-            from hermes_cli.auth import resolve_nous_runtime_credentials
-            timeout = env_float("HERMES_NOUS_TIMEOUT_SECONDS", 15)
-            # Pass the bearer that just 401'd so a refresh already done by a sibling process is
-            # adopted instead of rotating the grant again.
-            creds = resolve_nous_runtime_credentials(
-                timeout_seconds=timeout, force_refresh=force, stale_access_token=self.api_key or None,
-            )
-        except Exception as exc:
-            logger.debug("Nous credential refresh failed: %s", exc)
-            return False
-        api_key, base_url = creds.get("api_key"), creds.get("base_url")
-        if not _valid_credential_pair(api_key, base_url):
-            return False
-        if (str(api_key).strip() == str(self.api_key or "").strip()
-                and str(base_url).strip().rstrip("/") == str(self.base_url or "").strip().rstrip("/")):
-            return False  # store holds the same key on the same route: nothing to adopt, no client rebuild
-        if require_account is not None:
-            try:
-                from hermes_cli.auth_constants import _decode_jwt_claims
-                new_account = _decode_jwt_claims(str(api_key)).get("sub")
-            except Exception:
-                new_account = None
-            if str(new_account or "") != require_account:
-                logger.info(
-                    "Nous pre-expiry adoption skipped: the store's key belongs to a different account "
-                    "than the one in hand; keeping the current credential."
-                )
-                return False
-        if self.api_mode == "anthropic_messages":
-            from agent.route_verdicts import reset_route_verdicts_if_moved
-            prior_base_url = self.base_url
-            self.api_key, self.base_url = api_key.strip(), base_url.strip().rstrip("/")
-            reset_route_verdicts_if_moved(self, prior_base_url)
-            self._anthropic_api_key, self._anthropic_base_url = self.api_key, self.base_url
-            self._rebuild_anthropic_client()
-            return True
-        # Nous requests should not inherit OpenRouter-only attribution headers.
-        self._client_kwargs.pop("default_headers", None)
-        return self._adopt_openai_credentials(api_key, base_url, reason="nous_credential_refresh")
-
-    # Adopt a fresh key this many seconds before the one in hand expires. Wider than the store's
-    # own refresh skew (120 s) so the keepalive has normally already minted the replacement.
-    _NOUS_KEY_ADOPT_SKEW_S = 180
-
-    def _adopt_nous_key_before_expiry(self) -> bool:
-        """Swap in a fresh Nous agent key BEFORE the one in hand expires, so the request never 401s.
-
-        The agent key is a JWT; its ``exp`` is read locally (no network). Inside the skew the store
-        is re-read under the auth-store lock: the keepalive thread normally holds a fresh key already
-        (adopt, no POST), otherwise ONE refresh runs and every peer adopts its result. Before this,
-        every agent in a process learned about the hourly expiry from its own 401, all in the same
-        minute (620 in one 200-subagent run), and the pool benched the sole credential for all of
-        them. Returns True when a new key was adopted.
-
-        Identity guard: the replacement must belong to the SAME account (``sub`` claim) as the key
-        in hand. The store holds the logged-in singleton; an agent running on an explicitly supplied
-        or pool-selected key for a different account must never be silently moved onto it (that
-        changes who is billed). When either side lacks a ``sub`` nothing is adopted here; the
-        reactive 401 path is unchanged.
-        """
-        if getattr(self, "provider", "") != "nous" or not getattr(self, "api_key", None):
-            return False
-        try:
-            from hermes_cli.auth_constants import _decode_jwt_claims
-            claims = _decode_jwt_claims(self.api_key)
-        except Exception:
-            return False
-        exp, account = claims.get("exp"), claims.get("sub")
-        if not account or not isinstance(exp, (int, float)) or exp - time.time() > self._NOUS_KEY_ADOPT_SKEW_S:
-            return False
-        try:
-            return self._try_refresh_nous_client_credentials(force=False, require_account=str(account))
-        except Exception:
-            logger.debug("Nous key pre-expiry adoption failed", exc_info=True)
-            return False
-
-
     def _refresh_request_credentials(self) -> None:
         """The credential step the turn loop takes before each main-model request, for a sender outside
-        the loop (the prompt-cache keep-alive): adopt a Nous key about to expire (every loop iteration
-        does) and re-resolve a rotating Anthropic credential (every Messages request client does). Each
-        rebuilds ``client`` / ``_anthropic_client`` when it adopts a new credential."""
-        self._adopt_nous_key_before_expiry()
+        the loop (the prompt-cache keep-alive): re-resolve a rotating Anthropic credential (every Messages
+        request client does), rebuilding ``_anthropic_client`` when it adopts a new credential."""
         if self.api_mode == "anthropic_messages":
             self._try_refresh_anthropic_client_credentials()
 
@@ -1194,10 +1109,6 @@ class ClientLifecycleMixin:
             runtime_base = normalize_actual_base_url(runtime_base)
         stripped_base = runtime_base.rstrip("/") if isinstance(runtime_base, str) else runtime_base
         # Refuse BEFORE any state changes below: a refused swap must leave the agent exactly as it was.
-        from hermes_cli.anon_auth import route_can_serve_model
-        if not route_can_serve_model(getattr(self, "provider", None), stripped_base, getattr(self, "model", None)):
-            logger.info("Credential %s skipped: its route cannot serve model %s", getattr(entry, "id", "?"), self.model)
-            return False
         if getattr(self, "provider", None) == "anthropic" and base_url_host_matches(str(stripped_base or ""), "azure.com"):
             from hermes_cli.runtime_provider import anthropic_foundry_entry_ok
             if not anthropic_foundry_entry_ok(entry, stripped_base):  # an OAuth/unbound row never reaches Foundry (#154242)
