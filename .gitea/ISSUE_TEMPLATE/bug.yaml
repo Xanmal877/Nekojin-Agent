@@ -1,0 +1,91 @@
+# Bug report. Labels come from the taxonomy in tools/issues (severity/*, type/*, origin/*); do not
+# invent new label names here - nk-issue status creates exactly these.
+# The dropdown records the severity in the text; the severity/* label is set at triage, because a
+# form cannot set a label from an answer.
+name: Bug
+about: Something behaves wrongly, crashes, or a gate refused work for the wrong reason.
+title: "[bug] "
+labels: ["type/bug", "severity/unrated", "status/blocked"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One bug per issue. If you are the owner: say what you saw, where, and whether it blocks your
+        playtest - an agent will fill in the rest.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: The label `severity/S1`..`severity/S4` is applied at triage from this answer.
+      options:
+        - S1 - crash, game-breaking, owner CRITICAL, release blocker
+        - S2 - major gameplay/AI/UI breakage, or a large feature the milestone depends on
+        - S3 - wrong behaviour, balance, ordinary feature or design direction
+        - S4 - cosmetic, text, art polish, research, hygiene, future-only
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps from a fresh launch. If it is not reproducible, say so and describe the frequency.
+      placeholder: |
+        1. Load Dev on the Mini
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: Paste the error line or the log tail, not a summary of it.
+    validations:
+      required: true
+  - type: input
+    id: build_sha
+    attributes:
+      label: Build
+      description: Commit sha (and branch) the bug was seen on. "latest Dev" is not a build.
+      placeholder: "a1b2c3d on Dev"
+    validations:
+      required: true
+  - type: dropdown
+    id: machine
+    attributes:
+      label: Machine
+      options:
+        - Mini (build / headless)
+        - XMachine (desktop)
+        - Steam Deck
+        - other
+    validations:
+      required: true
+  - type: input
+    id: frequency
+    attributes:
+      label: How often
+      placeholder: "every time / 1 in 10 / once, could not repeat"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Log path, screenshot, saved state file, or the refusing gate's full last line.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched the open issues for the same symptom.
+        - label: The sha above is the commit I actually ran, not the branch head today.

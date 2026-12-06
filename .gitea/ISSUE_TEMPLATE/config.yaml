@@ -1,0 +1,11 @@
+# Issue chooser configuration. Blank issues are disabled so every issue carries type, severity and
+# the fields an agent needs to act without asking.
+# Optional contact links (uncomment and fill in your project's wiki or chat):
+# contact_links:
+#   - name: How work flows in this project
+#     url: <forge-url>/<owner>/<repo>/wiki/How-Work-Flows
+#     about: Issue -> claim -> task branch -> devpush -> Dev -> owner playtest -> promotion
+#   - name: What to do when a push is refused
+#     url: <forge-url>/<owner>/<repo>/wiki/Gates-and-Checks
+#     about: Every gate, what it refuses, and how to fix the refusal
+blank_issues_enabled: false

@@ -1,0 +1,49 @@
+# Owner request. Filed by the owner (or copied verbatim from the owner by an agent).
+# The wording in "Request (verbatim)" must not be paraphrased: agents design to it, not to their
+# summary of it.
+name: Owner request
+about: A decision, rule, direction or change coming from the owner.
+title: "[owner] "
+labels: ["origin/owner", "severity/unrated"]
+body:
+  - type: textarea
+    id: verbatim
+    attributes:
+      label: Request (verbatim)
+      description: The owner's own words. Do not summarise, reorder or "improve" them.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: understanding
+    attributes:
+      label: What an agent will do about it
+      description: The concrete change, and where it lands (rule, tool, code, docs). Added by the agent, after the verbatim text.
+    validations:
+      required: false
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - rule or process
+        - game behaviour
+        - tooling / gates
+        - infrastructure / forge
+        - release or milestone
+        - other
+    validations:
+      required: true
+  - type: input
+    id: deadline
+    attributes:
+      label: Needed by
+      placeholder: "before the next playtest / Alpha-7 / none"
+    validations:
+      required: false
+  - type: textarea
+    id: done
+    attributes:
+      label: How the owner will know it is done
+    validations:
+      required: false

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "report_dir": "development/adoption",
+  "layers": null,
+  "layers_reason": "Upstream Hermes has no Data/Logic/Visual split (13,479 source files, 3.18M lines). Mapping the layers is refactor issue #1 (NA-REFACTOR-01); reported, not hidden.",
+  "features": {
+    "simulation": false,
+    "ai_agents": true,
+    "save_system": false,
+    "multiplayer": false
+  },
+  "components": {
+    "C-DLV": {
+      "state": "not-applicable",
+      "reason": "no gameplay families; agent layers mapped under NA-REFACTOR-01",
+      "decided_by": "owner 2026-12-06 \"take what rules could apply form the Xanrean Framework ... refactor the codebase over time\""
+    }
+  }
+}

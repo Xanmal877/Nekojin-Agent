@@ -1,0 +1,57 @@
+# Feature / change request. Type and kind labels come from tools/issues; status is set by the
+# tracker tools, so the issue starts in `status/accepted` only if it is already agreed work.
+name: Feature
+about: A change to behaviour, content, tooling or architecture that does not exist yet.
+title: "[feature] "
+labels: ["type/feature", "severity/unrated"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should exist
+      description: The behaviour a player or a tool sees, in plain words.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why now
+      description: What it unblocks, or what stays broken without it.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable conditions a verifier can check, one per line. "It feels better" is not one.
+      placeholder: |
+        - [ ] Pressing F on a sleeping NPC shows the wake prompt
+        - [ ] The prompt disappears when the NPC wakes
+    validations:
+      required: true
+  - type: textarea
+    id: not
+    attributes:
+      label: Out of scope
+      description: What this issue deliberately does not cover (it may become its own issue).
+    validations:
+      required: false
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity if absent
+      options:
+        - S1 - release blocker
+        - S2 - milestone depends on it
+        - S3 - ordinary feature or design direction
+        - S4 - polish, future-only
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: Data / Logic / Visual / native / tools / docs / other, and the main path if you know it.
+      placeholder: "Logic - logic/ai/"
+    validations:
+      required: false

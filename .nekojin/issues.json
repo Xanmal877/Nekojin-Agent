@@ -1,0 +1,12 @@
+{
+  "_comment": "Tracker repo Nekojin-Interactive-LLC/Nekojin-Agent on Gitea (pending owner creation, see development/adoption/OWNER-STEPS.md); code lives on github.com/Xanmal877/Nekojin-Agent.",
+  "agent_user": "Saki",
+  "owner_user": "PurpleXanmal",
+  "agents": ["lead", "forge", "atlas", "luna", "architect", "swift", "sentinel"],
+  "integration_branch": "Alpha-1",
+  "default_milestone": "Alpha-1",
+  "milestones": [["Alpha-1", "open"], ["Backlog", "open"]],
+  "phases": 0,
+  "legacy_id_patterns": [],
+  "project_title": "Nekojin Agent"
+}

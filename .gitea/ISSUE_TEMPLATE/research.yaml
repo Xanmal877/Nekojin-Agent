@@ -1,0 +1,42 @@
+# Research / design question. Research is not implementation work: it produces an answer with
+# evidence, and `kind/research` keeps it out of implementation totals.
+name: Research
+about: A question whose answer needs evidence before work can be planned.
+title: "[research] "
+labels: ["type/research", "kind/research", "severity/unrated"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: One question. If it needs "and", file two.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it blocks work
+      description: Which decision waits for this answer.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What would answer it
+      description: Measurements, a probe, a spike, a benchmark, a playtest - and where the result will be written.
+    validations:
+      required: true
+  - type: input
+    id: timebox
+    attributes:
+      label: Timebox
+      placeholder: "half a day / one session / stop at 2 hours"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The file, wiki page or issue comment that will hold the answer, so it is findable later.
+    validations:
+      required: false

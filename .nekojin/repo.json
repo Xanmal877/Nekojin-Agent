@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "project_title": "Nekojin Agent",
+  "integration_branch": "Alpha-1",
+  "milestone_branch_pattern": "^(Alpha|Beta)-[0-9]+$",
+  "protected_branches": [
+    "master",
+    "main",
+    "Alpha-*",
+    "Beta-*"
+  ],
+  "delivery": {
+    "import_cmd": "scripts/nk-launch-gate.sh .",
+    "batch_min": 20
+  },
+  "framework": {
+    "url": "http://100.85.149.36:3000",
+    "repo": "Nekojin-Interactive-LLC/The-Xanrea-Framework-Template",
+    "pin": "768a1cfdd85cda2e75c9091a307307ef6ed1cd73"
+  },
+  "launch_cmd": "scripts/nk-launch-gate.sh {wt}",
+  "_policy": "Owner 2026-11-30 branch policy (Framework #37) via PROJECT-RULES NA-GATE-01: work branch -> scripts/nk-launch-gate.sh -> Alpha-N; main = clean upstream mirror (NA-UPDATES-01); master = owner-approved releases",
+  "verify": {
+    "static_cmd": "scripts/nk-launch-gate.sh ."
+  }
+}
