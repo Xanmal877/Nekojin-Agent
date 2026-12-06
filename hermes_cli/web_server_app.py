@@ -159,13 +159,6 @@ async def standalone_lifespan(app: "FastAPI"):
 
     threading.Thread(target=_boot_local_runtime, daemon=True, name="local-runtime-boot").start()
 
-    # Records who carries inference for setup.status / free_tier.status and broadcasts `setup.ready`
-    # (no identity is created at boot). Off-thread; the desktop's first setup.status waits on the
-    # record (bounded) instead.
-    from hermes_cli.free_tier_bootstrap import start_background_bootstrap
-
-    start_background_bootstrap()
-
     # dashboard.sessions=gateway (the default): /api/ws sockets are piped to the gateway.
     from hermes_cli.web_server_session_relay import start_session_relay
 

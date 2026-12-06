@@ -647,7 +647,6 @@ def _prepare_main_assignment(cfg: dict, provider: str, model: str, base_url: str
 def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: str, api_key: str,
                                 prepared: "Optional[tuple[str, ModelSwitchResult]]" = None) -> dict:
     from hermes_cli.config import save_config
-    from hermes_cli.free_tier_bootstrap import reconcile_record
     from hermes_cli.model_assignment import (
         BARE_CUSTOM_SELECTORS, apply_main_model_assignment, entry_points_elsewhere, is_explicit_custom_endpoint,
     )
@@ -704,8 +703,6 @@ def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: 
         save_config(cfg)
     if new_provider in BARE_CUSTOM_SELECTORS and base_url and not endpoint_already_known:
         _register_custom_endpoint(base_url, stored_key, model)
-    # The serve process's boot record may still say "nothing configured"; the chat gates on it.
-    reconcile_record()
 
     return {
         "ok": True,

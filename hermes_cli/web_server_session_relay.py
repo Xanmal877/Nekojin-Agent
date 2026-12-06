@@ -49,8 +49,7 @@ def sessions_mode() -> str:
         return LEGACY
     value = section.get("sessions") if isinstance(section, dict) else None
     if value is None:
-        from hermes_cli.hosting import hosted_by_nous_cloud
-        return LEGACY if hosted_by_nous_cloud() else GATEWAY
+        return GATEWAY
     raw = str(value).strip().lower()
     if raw in {"false", "off", "no", "0"}:  # YAML reads off/no as false: the way a person turns it off
         return LEGACY

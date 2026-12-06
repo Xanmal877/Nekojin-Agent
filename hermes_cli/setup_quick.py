@@ -1,4 +1,4 @@
-"""Streamlined setup flows: the Nous Portal one-shot (`hermes portal`), first-time quick setup,
+"""Streamlined setup flows: first-time quick setup,
 Blank Slate setup and the `--quick` missing-items pass. Names from setup.py are imported lazily
 per function so test patches on ``hermes_cli.setup`` take effect."""
 
@@ -35,37 +35,6 @@ def _reload_config_into(config: dict, *, dict_only: bool = False) -> None:
         config.update(refreshed)
 
 
-def _run_portal_one_shot(config: dict) -> None:
-    """One-shot Nous Portal setup (``hermes setup --portal`` / ``hermes portal``)."""
-    from hermes_cli.setup import _info, _print_banner, _record_setup_completed, print_error, print_info, print_success
-    _print_banner("│     ☤ Hermes Setup — Nous Portal (one-shot)             │")
-    _info(None, "  One subscription, 300+ models, plus the Tool Gateway:",
-          "    web search, image generation, TTS, browser automation",
-          "    — all routed through your Nous Portal sub.", None,
-          "  Sign up: https://portal.nousresearch.com/manage-subscription", None)
-
-    def _on_error(exc: Exception) -> None:
-        from hermes_cli.auth_error_copy import provider_setup_failure_lines
-        print()
-        lead, *rest = provider_setup_failure_lines(exc, retry_command="hermes portal")
-        print_error(f"  {lead}")
-        for line in rest:
-            print_info(f"  {line}")
-
-    if not _run_nous_flow(config, context="`hermes portal`", cancel_exc=(KeyboardInterrupt, EOFError, SystemExit),
-                          cancel_lines=(None, "  Setup cancelled.", "  You can retry later with `hermes portal`."),
-                          print_error=_on_error):
-        return
-
-    # Re-sync from disk so a caller's later save_config(config) can't clobber the login save.
-    with contextlib.suppress(Exception):
-        _reload_config_into(config, dict_only=True)
-    print()
-    print_success("Portal setup complete.")
-    _info("  Run `hermes portal info` to inspect routing.", "  Run `hermes` to start chatting.")
-    _record_setup_completed(config)
-
-
 def _imported_model_label(config: dict) -> str:
     """``"<provider> · <model>"`` when *config* (just written by an agent import) names a model
     Hermes has credentials for, else ``""``."""
@@ -83,28 +52,6 @@ def _imported_model_label(config: dict) -> str:
     return f"{provider_label(provider)} · {name.strip()}"
 
 
-def _claim_free_tier(config: dict) -> None:
-    """"Free, start now": claim the once-per-user welcome trial (``nous/welcome``). A claim that fails
-    or is no longer available says why and offers the two sign-up routes instead."""
-    from hermes_cli import anon_auth
-    from hermes_cli.auth_constants import AuthError
-    from hermes_cli.setup import print_success, print_warning, prompt_choice
-    from hermes_cli.welcome_trial import claim_desktop_free_tier
-
-    try:
-        claimed = claim_desktop_free_tier(surface="cli_setup")
-        reason = "" if claimed else "The free tier is not available on this machine."
-    except AuthError as exc:
-        claimed, reason = None, str(exc)
-    if claimed:
-        print_success(f"Free tier ready: {anon_auth.GUEST_MODEL}. No account or API key needed.")
-        return
-    print_warning(reason)
-    rest = [key for key, _label in _POWER_ROWS[2:]]
-    pick = prompt_choice("Set up a model another way:", [label for _key, label in _POWER_ROWS[2:]], 0)
-    _POWER_FLOWS[rest[pick]](config)
-
-
 def _own_provider(config: dict) -> None:
     """Any API key or subscription login (ChatGPT/Codex, OpenCode Go, Claude, …): the ``hermes model``
     picker, the one place every provider is listed."""
@@ -116,25 +63,19 @@ def _own_provider(config: dict) -> None:
 # offered only when they can work (``first_run_power_rows``).
 _POWER_ROWS: tuple[tuple[str, str], ...] = (
     ("imported", "Keep my imported model ({label})"),
-    ("free", "Free, start now — no account, no API key"),
-    ("portal", "Sign in to Nous Portal — 300+ models + web, image, browser tools"),
     ("own", "Use my own API key or a subscription (ChatGPT, OpenCode Go, …)"),
 )
 _POWER_FLOWS = {
     "imported": lambda config: None,
-    "free": _claim_free_tier,
-    "portal": lambda config: _quick_setup_nous_portal(config),
     "own": _own_provider,
 }
 
 
 def first_run_power_rows(config: dict, imported_from: str = "") -> list[tuple[str, str]]:
     """The power choices a first run can offer here: a model an agent import brought (with working
-    credentials), the free tier when this person can claim it, then the two sign-up routes."""
-    from hermes_cli.welcome_trial import claim_blocker
-
+    credentials), then bringing your own provider."""
     imported = _imported_model_label(config) if imported_from else ""
-    offered = {"imported": bool(imported), "free": claim_blocker(surface="cli_setup") is None}
+    offered = {"imported": bool(imported)}
     return [(key, label.format(label=imported)) for key, label in _POWER_ROWS if offered.get(key, True)]
 
 
@@ -149,7 +90,6 @@ _PRIMER_ROWS = (
 
 def _print_first_run_primer(config: dict) -> None:
     """The end of a first run: which model Hermes will use, then one line per place to go next."""
-    from hermes_cli import anon_auth
     from hermes_cli.auth import resolve_provider
     from hermes_cli.auth_constants import AuthError
     from hermes_cli.setup import Colors, color, print_success, print_warning
@@ -159,10 +99,8 @@ def _print_first_run_primer(config: dict) -> None:
     print()
     try:
         provider = resolve_provider()
-        # On the free tier the welcome host serves only ``nous/welcome`` (``pin_model_for_route``).
-        name = anon_auth.trial_model() if provider == "nous" and anon_auth.trial_model() else configured
-        free = " (free)" if name == anon_auth.GUEST_MODEL else ""
-        print_success(f"Hermes is ready. Model: {name}{free}" if name else "Hermes is ready.")
+        name = configured
+        print_success(f"Hermes is ready. Model: {name}" if name else "Hermes is ready.")
     except AuthError:
         print_warning("No model is set up yet, so Hermes cannot chat. Pick one with: hermes model")
     print()
@@ -176,7 +114,7 @@ def _print_first_run_primer(config: dict) -> None:
     print()
 
 
-def _run_first_time_quick_setup(config: dict, hermes_home, is_existing: bool, power: str = "portal"):
+def _run_first_time_quick_setup(config: dict, hermes_home, is_existing: bool, power: str = "own"):
     """First run after one answer to "How do you want to power Hermes?" (*power*, a ``_POWER_ROWS``
     key): set up that model, give everything else its recommended default (terminal runs locally,
     no messaging, no service), then print where to go next."""

@@ -654,22 +654,12 @@ async def download_dashboard_backup(archive: str, profile: Optional[str] = None)
     )
 
 
-def _spawn_import(archive: str, force: bool, profile: Optional[str] = None, *, keep_host: bool = False,
-                  messaging_off: bool = False, routines_paused: bool = False) -> dict:
-    """``hermes import``; ``keep_host`` (the Hermes Cloud transfer and its undo) also forces it,
-    ``messaging_off`` (the transfer only) brings the bots over switched off, and ``routines_paused``
-    (the transfer only) brings the scheduled jobs over paused. The undo point the import
-    takes is reported by ``/api/actions/import/status`` once it exists."""
+def _spawn_import(archive: str, force: bool, profile: Optional[str] = None) -> dict:
+    """``hermes import``."""
     refuse_without_config_file("Restore")
     args = ["import", archive]
-    if force or keep_host:
+    if force:
         args.append("--force")
-    if keep_host:
-        args.append("--keep-host")
-    if keep_host and messaging_off:
-        args.append("--messaging-off")
-    if keep_host and routines_paused:
-        args.append("--routines-paused")
     return _spawn_action(args, "import", log_msg="Failed to spawn import",
                          prefix="Failed to run import", profile=profile)
 
@@ -682,7 +672,7 @@ async def run_import(body: ImportRequest, profile: Optional[str] = None):
         raise HTTPException(status_code=400, detail="archive path is required")
     if not os.path.isfile(archive):
         raise HTTPException(status_code=404, detail=f"Archive not found: {archive}")
-    return _spawn_import(archive, body.force, profile, keep_host=body.keep_host)
+    return _spawn_import(archive, body.force, profile)
 
 
 def _safe_backup_upload_name(filename: str | None) -> str:

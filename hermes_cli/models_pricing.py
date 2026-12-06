@@ -155,41 +155,6 @@ def _price_float(raw: Any, *, positive: bool) -> float | None:
     return n
 
 
-def _sale_pct(current: Any, original: Any) -> int | None:
-    """Percent discount when *current* is strictly below *original* (both positive finite)."""
-    cur, orig = _price_float(current, positive=True), _price_float(original, positive=True)
-    if cur is None or orig is None or cur >= orig:
-        return None
-    return round((1.0 - (cur / orig)) * 100)
-
-
-def compute_sale_discount(prompt: str, completion: str, original: Any) -> tuple[int, str, str] | None:
-    """Sale chrome from gateway ``pricing.original`` (Nous Portal only; callers gate on the provider
-    and opted in via ``include_sale_original=True``): ``(discount_percent, was_prompt_raw,
-    was_completion_raw)`` when ``original`` is a dict and the current prompt (fallback: completion)
-    rate is strictly below the original. Free / $0 models get a flat 100% off, with "was" prices
-    only when the gateway served an original (a natively-free stealth model gets bare "-100%")."""
-    orig_dict = original if isinstance(original, dict) else {}
-    was_prompt = orig_dict.get("prompt")
-    was_completion = orig_dict.get("completion")
-    was_prompt_str = str(was_prompt) if was_prompt not in (None, "") else ""
-    was_completion_str = str(was_completion) if was_completion not in (None, "") else ""
-
-    if _price_float(prompt, positive=False) == 0 and _price_float(completion, positive=False) in (0, None):
-        return (100, was_prompt_str, was_completion_str)
-
-    if not isinstance(original, dict) or (not was_prompt_str and not was_completion_str):
-        return None
-
-    pct = _sale_pct(prompt, was_prompt)
-    if pct is not None:
-        return (pct, was_prompt_str, was_completion_str) if pct >= 1 else None
-    pct = _sale_pct(completion, was_completion)
-    if pct is not None:
-        return (pct, was_prompt_str, was_completion_str) if pct >= 1 else None
-    return None
-
-
 def _get_json(url: str, headers: dict[str, str], timeout: float, opener=None) -> Optional[dict]:
     """GET *url* as JSON via the origin's catalog opener (or *opener*); None on any failure."""
     from hermes_cli.models import _urlopen_model_catalog_request
@@ -230,15 +195,11 @@ def fetch_models_with_pricing(
     timeout: float = 8.0,
     *,
     force_refresh: bool = False,
-    include_sale_original: bool = False,
     cache_ttl_seconds: Optional[float] = None,
 ) -> dict[str, dict[str, Any]]:
     """Fetch ``/v1/models`` (any OpenRouter-compatible endpoint) → ``{model_id: {prompt, completion,
     ...}}``, cached per *base_url* and per credential so one caller's catalog never answers
-    another's read. *include_sale_original* (Nous Portal only) copies the gateway's pre-discount
-    ``pricing.original`` rates through as a nested ``original`` dict for sale chrome."""
-    from hermes_cli.chat_catalog import catalog_item_is_generation
-    from hermes_cli.models import _openrouter_model_supports_tools
+    another's read."""
     from hermes_cli.version_info import hermes_user_agent
     url_root = (base_url or "").rstrip("/")
     cache_key = url_root + _pricing_auth_fingerprint(api_key)
@@ -264,72 +225,9 @@ def fetch_models_with_pricing(
         mid, pricing = item.get("id"), item.get("pricing")
         if mid and isinstance(pricing, dict):
             entry = _pricing_entry(pricing)
-            # Sale chrome is Nous Portal-only; never copy pricing.original for other catalogs.
-            original = pricing.get("original") if include_sale_original else None
-            if isinstance(original, dict):
-                orig_entry = {key: str(original[key]) for key in ("prompt", "completion", "input_cache_read", "input_cache_write")
-                              if original.get(key) not in (None, "")}
-                if orig_entry.get("prompt") or orig_entry.get("completion"):
-                    entry["original"] = orig_entry
-            # Nous Portal-only: the gateway bills this row to a subscription the account holds, not to credits.
-            if include_sale_original and item.get("billing_mode") == "subscription":
-                entry["billing_mode"] = "subscription"
-            # Usage-window callers only (only they ever get it): the gateway's cost multiplier against
-            # one base model, already rounded. ``usage_level`` / ``top_tier`` are ignored.
-            if include_sale_original:
-                from hermes_cli.model_picker_usage import usage_multiplier
-                if (multiplier := usage_multiplier(item)) is not None:
-                    entry["usage_multiplier"] = multiplier
-            # Nous only: the catalog's display name, so a limit line can name a model the way the
-            # picker does ("Model A", not the routed id). Sanitized: limit lines print it in a terminal.
-            if include_sale_original and (name := _display_text(item.get("name"))) and name != mid:
-                entry["name"] = name
-            # Nous Portal-only: on-sale rows join the picker, which must not offer a tool-less model.
-            if include_sale_original and not _openrouter_model_supports_tools(item):
-                entry["tools"] = False
-            # ...nor an image/video generation model (the chat-catalog rule, applied to the row itself).
-            if include_sale_original and catalog_item_is_generation(item):
-                entry["generation"] = True
             result[mid] = entry
 
-    # Usage-window callers only: the base model the multipliers are against, named beside ``data``
-    # (``{"model_id", "name"}``), kept with this catalog entry (same key, same lifetime).
-    if include_sale_original:
-        _remember_usage_basis(cache_key, payload.get("usage_basis"))
     return _cache_catalog(cache_key, result, cache_ttl_seconds)
-
-
-# The gateway's ``usage_basis`` per catalog cache key (Nous only), read with that catalog.
-_usage_basis_by_catalog: dict[str, dict[str, str]] = {}
-
-
-# The basis id/name are portal-sent free text printed verbatim in the CLI and TUI pickers: capped so a
-# long one cannot break the layout (control characters are stripped first, ``_display_text``).
-_USAGE_BASIS_TEXT_MAX = 64
-
-
-def _display_text(value: Any, limit: int = _USAGE_BASIS_TEXT_MAX) -> str:
-    """*value* made safe to print in a terminal: ANSI sequences, control characters and invisible Unicode
-    tag characters removed, whitespace collapsed to single spaces, capped at *limit* characters. ``""`` for a
-    non-string or when nothing printable is left."""
-    if not isinstance(value, str):
-        return ""
-    from utils.text import sanitize_display_text, strip_unicode_tags
-    text = " ".join(strip_unicode_tags(sanitize_display_text(value)).split())
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-def _remember_usage_basis(cache_key: str, value: Any) -> None:
-    """Keep ``{"model_id", "name"}`` for *cache_key*, sanitized for display; drop it when absent, malformed or
-    empty once sanitized."""
-    model_id = _display_text(value.get("model_id")) if isinstance(value, dict) else ""
-    if not model_id:
-        _usage_basis_by_catalog.pop(cache_key, None)
-        return
-    _usage_basis_by_catalog[cache_key] = {
-        "model_id": model_id,
-        "name": _display_text(value.get("name")) or model_id,
-    }
 
 
 def fetch_ai_gateway_pricing(timeout: float = 8.0, *, force_refresh: bool = False) -> dict[str, dict[str, str]]:
@@ -479,7 +377,7 @@ def _novita_pricing_scope() -> str:
     return (_scoped_env("NOVITA_BASE_URL") or "https://api.novita.ai/openai/v1").rstrip("/")
 
 
-# Static endpoint identity per provider; dynamic ones (deepinfra, nous) are resolved in pricing_cache_scope.
+# Static endpoint identity per provider; dynamic ones (deepinfra) are resolved in pricing_cache_scope.
 _STATIC_PRICING_SCOPES = {
     "openrouter": lambda: _OPENROUTER_PRICING_BASE,
     "ai-gateway": _ai_gateway_pricing_scope,
@@ -536,21 +434,6 @@ def pricing_cache_scope(
         return static()
     if normalized == "deepinfra":
         return _deepinfra_catalog_url()[0]
-    if normalized == "nous":
-        try:
-            from hermes_cli.auth import _nous_inference_env_override
-
-            env_base = _nous_inference_env_override()
-        except Exception:
-            env_base = None
-        if env_base:
-            return env_base.rstrip("/").removesuffix("/v1")
-        if normalize_provider(current_provider) == "nous" and current_base_url:
-            return current_base_url.rstrip("/").removesuffix("/v1")
-        persisted_base = get_cached_nous_inference_base_url()
-        if persisted_base:
-            return persisted_base
-        return _pricing_provider_cache_keys.get((_pricing_profile_key(), normalized), _DEFAULT_NOUS_INFERENCE_BASE)
     return ""
 
 
@@ -573,7 +456,7 @@ def _cached_only_pricing(normalized: str) -> dict[str, dict[str, str]]:
 def get_pricing_for_provider(
     provider: str, *, base_url: str = "", force_refresh: bool = False, cached_only: bool = False
 ) -> dict[str, dict[str, str]]:
-    """Return live pricing for providers that support it (openrouter, nous, ai-gateway, novita,
+    """Return live pricing for providers that support it (openrouter, ai-gateway, novita,
     deepinfra, fireworks, kilocode); ``{}`` for everything else. ``cached_only`` never starts
     provider I/O: normal picker opens use it so cold endpoints cannot hold the response path,
     while a background prewarm fills the same caches for later opens."""
@@ -676,5 +559,4 @@ _PRICING_FETCHERS = {
     "deepinfra": _fetch_deepinfra_pricing,
     "fireworks": _fetch_fireworks_pricing_for_provider,
     "kilocode": _fetch_kilocode_pricing_for_provider,
-    "nous": _fetch_nous_pricing_for_provider,
 }

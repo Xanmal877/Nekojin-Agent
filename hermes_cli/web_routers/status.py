@@ -653,8 +653,6 @@ async def get_status(profile: Optional[str] = None,
 
         status = {
             "version": local["version"], "release_date": __release_date__,
-            # `hermes import --keep-host` and /api/ops/transfer/*: a client checks it before a transfer.
-            "import_keep_host": 1,
             "config_version": local["config_version"], "latest_config_version": local["latest_config_version"],
             "can_update_hermes": local["can_update_hermes"],
             "gateway_running": gateway_running, "gateway_state": gateway_state,
@@ -915,67 +913,6 @@ async def update_learning_node(body: LearningNodeEdit, profile: Optional[str] = 
     from agent.learning_mutations import edit_node
     return await _learning_mutation(
         body.profile or profile, lambda: edit_node(body.id, body.content), 400, "edit failed")
-
-
-# Portal — Nous Portal auth + Tool Gateway routing status (read-only).
-
-
-@router.get("/api/portal")
-async def get_portal_status(profile: Optional[str] = None):
-    # load_config() + auth/subscription snapshots are disk reads on a polled endpoint —
-    # keep them off the event loop.
-    return await config_scoped_to_thread(profile, _get_portal_status_sync)
-
-
-@router.get("/api/cloud/agents")
-async def list_cloud_agents(org: Optional[str] = None, profile: Optional[str] = None):
-    """The signed-in Nous account's Hermes Cloud agents, for a client with no portal session of its
-    own (the Webapp's browser tab): ``hermes_cli.cloud_agents``."""
-    from hermes_cli.cloud_agents import CloudAgentsError, discover
-    try:
-        return await config_scoped_to_thread(profile, lambda: discover(org))
-    except CloudAgentsError as exc:
-        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "message": str(exc)}) from None
-
-
-def _feature_state(feat) -> str:
-    if getattr(feat, "managed_by_nous", False):
-        return "via Nous Portal"
-    if getattr(feat, "active", False):
-        return getattr(feat, "current_provider", None) or "active"
-    return "not configured"
-
-
-def _get_portal_status_sync():
-    cfg = load_config() or {}
-    auth: dict[str, Any] = {}
-    try:
-        from hermes_cli.auth import get_nous_auth_status_local
-        # Refresh-free snapshot so polling never performs an OAuth refresh.
-        auth = get_nous_auth_status_local() or {}
-    except Exception:
-        auth = {}
-
-    features = []
-    try:
-        from hermes_cli.nous_subscription import get_nous_subscription_features
-        feats = get_nous_subscription_features(cfg)
-        if feats is not None:
-            features = [{"label": getattr(feat, "label", ""), "state": _feature_state(feat)}
-                        for feat in feats.items()]
-    except Exception:
-        _log.exception("portal features failed")
-
-    model_cfg = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
-    return {
-        "logged_in": bool(auth.get("logged_in")), "portal_url": auth.get("portal_base_url"),
-        "inference_url": auth.get("inference_base_url"),
-        "provider": str((model_cfg or {}).get("provider") or ""),
-        # Free tier: a token exists, so logged_in stays true for callers that only ask "is there a
-        # credential"; surfaces that render an account must branch on free_tier first.
-        "free_tier": bool(auth.get("free_tier")), "account_tier": auth.get("account_tier"),
-        "subscription_url": "https://portal.nousresearch.com/manage-subscription",
-        "features": features}
 
 
 # Diagnostics: text-output actions spawned in the background, tailed via /api/actions/<name>.

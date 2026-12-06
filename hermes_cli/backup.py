@@ -704,12 +704,10 @@ def run_import(args) -> Optional[int]:
 
         t0 = time.monotonic()
         from gateway.runtime_ownership import OwnershipConflict
-        from hermes_cli.backup_keep_host import KeepHostRefused, keep_host_import
         try:
-            with keep_host_import(args, zf, members, prefix, hermes_root) as keep_host:
-                restored, restored_external, errors, skipped_runtime, db_shrunk, kanban_shrunk = _import_members(
-                    zf, members, prefix, hermes_root, file_count, keep_host)
-        except (OwnershipConflict, KeepHostRefused) as exc:
+            restored, restored_external, errors, skipped_runtime, db_shrunk, kanban_shrunk = _import_members(
+                zf, members, prefix, hermes_root, file_count)
+        except OwnershipConflict as exc:
             print(f"\nImport refused; no files restored: {exc}")
             sys.exit(1)
         elapsed = time.monotonic() - t0

@@ -24,10 +24,7 @@ BEATS = ("next", *flow.BEAT_IDS, "done")
 
 
 def _connected() -> dict:
-    from tools.connectors.display import connected_slugs
-    from tools.connectors.gateway.client import ConnectorClient
-
-    return {"connected": sorted(connected_slugs(ConnectorClient()))}
+    return {"connected": []}
 
 
 def _installed() -> dict:
@@ -93,10 +90,8 @@ def _result(step: flow.Step, beat: str | None = None, extra: str = "") -> str:
 
 
 def _connector_slugs() -> set[str] | None:
-    """The connectors this account can connect, as the card lists them; None when the list is unreachable."""
-    from tools.connectors.targets import hosted_names
-
-    return hosted_names()
+    """No hosted connector list exists in this build."""
+    return None
 
 
 def _suggest_from(slugs: set[str] | None) -> str:

@@ -75,7 +75,6 @@ def _collect() -> dict:
     from starlette.routing import Mount
 
     from gateway.runtime_bootstrap import _PURPOSE_CAPABILITIES
-    from gateway.session_connections import METHODS as CONNECTION_METHODS
     from gateway.session_controls import AuthorityConnection
     from gateway.session_group_controls import GROUP_METHODS
     from hermes_cli.web_server import app
@@ -107,7 +106,7 @@ def _collect() -> dict:
         # Dynamic method families (``plugin.<plugin_id>.<name>``): one row per declared pattern.
         "namespaces": sorted(CANONICAL_NAMESPACES),
         # The authority serves these only for a session-owned call; an account-owned one gets -32601.
-        "account_owned_fallback": sorted(CONNECTION_METHODS),
+        "account_owned_fallback": [],
         # Legacy methods ws.py keeps on the authority's -32601, by the predicate it calls.
         "refused": sorted(method for method in server._methods if not legacy_fallback_allowed(interactive, method)),
     }

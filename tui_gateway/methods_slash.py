@@ -149,7 +149,6 @@ def _usage_account_blocks(session: dict) -> list[str]:
     neither needs an agent. Both read the session profile's credentials, unreadable outside its scope
     when multiplexed (#132422)."""
     from agent.account_usage import account_limit_lines
-    from agent.account_usage_nous import nous_usage_lines
     agent = session.get("agent")
     lines: list[str] = []
     with _session_profile_runtime_scope(session):
@@ -157,12 +156,6 @@ def _usage_account_blocks(session: dict) -> list[str]:
         with contextlib.suppress(Exception):
             lines += account_limit_lines(route.get("provider"), base_url=route.get("base_url"),
                                          api_key=route.get("api_key"))
-        with contextlib.suppress(Exception):
-            # Window plans: the last reply's gauges lift the portal's lagging percents (``is True``: a
-            # Mock agent's attribute is not a plan). Every other account: no gauges.
-            state = getattr(agent, "_credits_state", None)
-            window = getattr(state, "is_usage_window", False) is True
-            lines += nous_usage_lines(nous_route=_usage_on_nous_route(route), credits_state=state if window else None)
     return lines
 
 

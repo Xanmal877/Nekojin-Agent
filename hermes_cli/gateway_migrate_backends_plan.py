@@ -1230,10 +1230,6 @@ def _own_cgroup_inside(plan: BackendPlan) -> bool:
     return _inside(_pid_cgroup(), plan.rec.get("control_group"))
 
 
-#: Why an agent the Hermes Cloud Portal runs is never moved (``hosting.hosted_by_nous_cloud``).
-HERMES_CLOUD_REFUSAL = ("This agent is run by Hermes Cloud, whose Portal uses its dashboard, so it is not moved to "
-                        "the gateway here.")
-
 
 def build_plan(host, *, address=None, keep_webapp=False, force_interrupt=False) -> BackendPlan:
     plan = _build_plan(host, address=address, keep_webapp=keep_webapp, force_interrupt=force_interrupt)
@@ -1280,13 +1276,6 @@ def _build_plan(host, *, address=None, keep_webapp=False, force_interrupt=False)
         # here or by hand.
         plan.blockers.append(f"{elsewhere} Nothing changed.")
         plan.unsupported, plan.candidates = [], []
-        return plan
-    from hermes_cli.hosting import hosted_by_nous_cloud
-    if (plan.unsupported or plan.candidates) and hosted_by_nous_cloud():
-        # Listed as not moved here, with the reason and no step to follow by hand: every entry point
-        # (--apply in any form, the dry run, the dashboard's routes, the update's dry run) refuses on it.
-        found = [entry[0] for entry in plan.unsupported] + plan.candidates
-        plan.unsupported, plan.candidates = [(item, HERMES_CLOUD_REFUSAL, []) for item in found], []
         return plan
     if (plan.unsupported or plan.candidates) and (problem := _owner_problem(host)):
         plan.blockers.append(problem)

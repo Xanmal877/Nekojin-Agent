@@ -22,19 +22,6 @@ def _profile_name_from_hermes_home(hermes_home) -> str | None:
     return hermes_home.name if hermes_home.parent.name == "profiles" else None
 
 
-def _setup_telegram_auto_result():
-    """Attempt automatic Telegram bot creation via managed QR onboarding."""
-    from hermes_cli.setup import get_hermes_home
-    try:
-        from hermes_cli.telegram_managed_bot import auto_setup_telegram_bot_result
-    except ImportError:
-        return None
-    profile_name: str | None = None
-    with contextlib.suppress(Exception):
-        profile_name = _profile_name_from_hermes_home(Path(get_hermes_home()))
-    return auto_setup_telegram_bot_result(profile_name=profile_name)
-
-
 def declines_reconfigure(label: str, question: str, *env_vars: str) -> bool:
     """True when any of ``env_vars`` is already set and the user does NOT want to reconfigure.
 
@@ -120,27 +107,8 @@ def _telegram_allowlist_nudge() -> None:
 
 
 def _obtain_telegram_token():
-    """Return (token, setup_result); auto flow first when chosen, else manual paste."""
-    from hermes_cli.setup import _info, print_error, prompt
-    _info("How would you like to create your Telegram bot?", None,
-          "  [1] Automatic (recommended)",
-          "      Scan a QR code → confirm in Telegram → done.",
-          "      No token copy-paste needed.", None,
-          "  [2] Manual",
-          "      Create a bot via @BotFather yourself and paste the token.", None)
-    token = setup_result = None
-    if prompt("Choice [1/2]", default="1").strip() == "1":
-        setup_result = _setup_telegram_auto_result()
-        if setup_result:
-            token = setup_result.token
-            if not _is_valid_telegram_bot_token(token):
-                print_error("Automatic setup returned an invalid Telegram bot token.")
-                token = setup_result = None
-        if not token:
-            _info(None, "Falling back to manual setup...", None)
-    if not token:
-        token = _prompt_telegram_bot_token()
-    return token, setup_result
+    """Return (token, None): the token pasted from @BotFather."""
+    return _prompt_telegram_bot_token(), None
 
 
 def _setup_telegram():
