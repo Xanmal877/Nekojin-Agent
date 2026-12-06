@@ -463,7 +463,7 @@ async def _start_xai_device_code(profile: Optional[str]) -> dict[str, Any]:
 
 
 _DEVICE_CODE_STARTERS = {
-    "nous": _start_nous_device_code, "openai-codex": _start_codex_device_code,
+    "openai-codex": _start_codex_device_code,
     "minimax-oauth": _start_minimax_device_code, "xai-oauth": _start_xai_device_code,
 }
 

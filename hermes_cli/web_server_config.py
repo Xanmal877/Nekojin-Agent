@@ -223,7 +223,6 @@ _CATEGORY_MERGE: dict[str, str] = {
     # agent tab rather than spawning a one-field orphan category.
     "runtime": "agent",
     "session": "general",
-    "nous": "agent",
     "connections": "agent",
     "auth": "security",
     # `fallback.min_switch_reset_seconds` is the only schema-surfaced fallback field.
@@ -696,7 +695,7 @@ def _apply_main_assignment_sync(cfg: dict, provider: str, model: str, base_url: 
             repoint_endpoint_key_env(cfg, result.base_url, shared_env, env_name)
 
     new_provider = provider.strip().lower()
-    gateway_tools = _apply_nous_gateway_defaults(cfg) if new_provider == "nous" else []
+    gateway_tools = []
     # One route: a model.* key locked by the time the save runs (even after the preflight guard
     # above, or on its CAS retry) refuses the whole save instead of being omitted from it.
     with refusing_locked_omissions("model"):

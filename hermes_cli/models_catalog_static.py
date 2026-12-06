@@ -639,7 +639,7 @@ PREFERRED_SILENT_DEFAULT_MODEL = "z-ai/glm-5.3"
 # Network-free (cache-only) on purpose — this is the hot resolution path. The *interactive* default
 # (GUI onboarding / ``hermes model``) uses the tier-aware ``get_recommended_default_model`` in
 # hermes_cli/web_server.py + ``partition_nous_models_by_tier``, which may hit the Portal.
-_SILENT_DEFAULT_PROVIDERS: frozenset[str] = frozenset({"nous", "openrouter"})
+_SILENT_DEFAULT_PROVIDERS: frozenset[str] = frozenset({"openrouter"})
 
 
 # Retired model IDs kept for /model auto-detect only — not shown in pickers. DeepSeek cut these
@@ -668,7 +668,7 @@ def static_catalog_providers() -> list[str]:
 
 
 # Plugin profiles with ``aggregator=True`` join at sync time (``sync_plugin_provider_catalog``).
-_AGGREGATOR_PROVIDERS: set[str] = {"nous", "openrouter", "ai-gateway", "kilocode"}
+_AGGREGATOR_PROVIDERS: set[str] = {"openrouter", "ai-gateway", "kilocode"}
 sync_plugin_provider_catalog()  # every table it extends is defined above
 
 

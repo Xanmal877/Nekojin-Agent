@@ -215,11 +215,6 @@ def render_ts() -> str:
 
     out = [HEADER, "/* eslint-disable */\n", "// ── Types ──\n"]
     out.extend(r.emitted.values())
-    out.append(
-        "export type ConnectorErrorReason = "
-        + r.type_of({"enum": [member.value for member in ConnectorErrorReason]})
-        + "\n"
-    )
 
     out.append("\n// ── Client→server methods ──\n")
     out.append("export interface RpcMethods {\n")
@@ -308,10 +303,6 @@ def render_openrpc() -> str:
         ref_template="#/components/schemas/{model}",
     )
     components = top.get("$defs", {})
-    components["ConnectorErrorReason"] = {
-        "type": "string",
-        "enum": [member.value for member in ConnectorErrorReason],
-    }
 
     def ref(model: type) -> dict:
         return {"$ref": f"#/components/schemas/{model.__name__}"}

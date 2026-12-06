@@ -69,8 +69,6 @@ def allowlisted_status(source: Mapping[str, Any]) -> dict[str, Any]:
             key: {name: entry[name] for name in _PLATFORM_FIELDS if name in entry} for key, entry in entries.items()
         },
     }
-    if source.get("nous_session_valid") in _SESSION_VALIDITY:
-        status["nous_session_valid"] = source["nous_session_valid"]
     return status
 
 

@@ -515,7 +515,7 @@ def gateway_run_no_supervise(argv) -> bool:
         args = args[:index] + args[index + consumed:]
 
     parser, subparsers, _ = build_top_level_parser()
-    build_gateway_parser(subparsers, cmd_gateway=None, cmd_proxy=None, cmd_gateway_enroll=None)
+    build_gateway_parser(subparsers, cmd_gateway=None, cmd_proxy=None)
     sink = io.StringIO()
     try:  # an invalid command (or --help) exits without running a gateway
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):

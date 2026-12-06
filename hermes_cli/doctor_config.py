@@ -223,7 +223,7 @@ def _known_provider_ids(cfg: dict) -> tuple[set, list, Optional[Callable[..., An
 # Vendor/model slugs are valid on aggregators and any custom provider; Fireworks' native IDs are slash-form
 # (accounts/fireworks/models/...) and DeepInfra's catalog is exclusively vendor/model.
 _VENDOR_SLUG_PROVIDERS = {
-    "openrouter", "auto", "ai-gateway", "kilocode", "opencode-zen", "huggingface", "lmstudio", "nous", "nvidia",
+    "openrouter", "auto", "ai-gateway", "kilocode", "opencode-zen", "huggingface", "lmstudio", "nvidia",
     "fireworks", "deepinfra",
 }
 
@@ -248,7 +248,7 @@ def _custom_entry_field_reader(cfg: dict, provider: str):
 
 # Refresh-free login snapshots (the ones the "Auth Providers" section prints): doctor never refreshes a token.
 _OAUTH_STATUS_GETTERS = {
-    "nous": "get_nous_auth_status_local", "openai-codex": "get_codex_auth_status",
+    "openai-codex": "get_codex_auth_status",
     "minimax-oauth": "get_minimax_oauth_auth_status", "xai-oauth": "get_xai_oauth_auth_status",
 }
 

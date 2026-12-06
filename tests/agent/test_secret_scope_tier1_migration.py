@@ -168,6 +168,7 @@ class TestMatrixStartupSecret:
 # ── Cluster C: managed tool gateway token override ─────────────────────────
 
 class TestToolGatewayUserToken:
+    pass
 
 
 

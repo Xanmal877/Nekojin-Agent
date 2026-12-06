@@ -18,11 +18,11 @@ from agent.image_gen_provider import ImageGenProvider
 logger = logging.getLogger(__name__)
 
 # Providers that can ground generation on a reference image, in preference order.
-# OpenRouter/Nous run a quality-first model chain and may fall back depending on
+# OpenRouter runs a quality-first model chain and may fall back depending on
 # account access, so fidelity can vary by configured backend.
-_REF_CAPABLE = ("nous", "openai", "openai-codex", "openrouter", "krea")
+_REF_CAPABLE = ("openai", "openai-codex", "openrouter", "krea")
 # Friendly display label per reference-capable provider (desktop pet-gen picker).
-_PROVIDER_LABELS = {"nous": "Nous Portal", "openrouter": "OpenRouter", "openai": "OpenAI", "openai-codex": "OpenAI (Codex)", "krea": "Krea"}
+_PROVIDER_LABELS = {"openrouter": "OpenRouter", "openai": "OpenAI", "openai-codex": "OpenAI (Codex)", "krea": "Krea"}
 
 
 class GenerationError(RuntimeError):
@@ -59,11 +59,6 @@ def _available(name: str):
 def _candidate(name: str) -> SpriteProvider | None:
     """The sprite backend for the logical choice *name*, or ``None`` when it cannot serve.
 
-    Nous Subscription is one choice spanning several gateways: a native Krea id under it goes to the
-    Krea backend (the Portal 404s on it), pinned so ``KREA_IMAGE_MODEL`` cannot swap the model, as the
-    image tool's managed route does; with Krea unavailable, Nous cannot serve. Every other choice keeps
-    its own model resolution (env override, ``image_gen.<provider>.model``): the top-level
-    ``image_gen.model`` may be another backend's id.
     """
     if (provider := _available(name)) is None:
         return None
@@ -75,8 +70,7 @@ def resolve_provider(*, require_references: bool = True, prefer: str | None = No
 
     Preference: ``HERMES_PET_IMAGE_PROVIDER`` (QA override, unknown values ignored),
     then *prefer* (desktop picker), then the active provider, then the first available
-    — each only if ref-capable and configured (Nous with a native Krea model only while the
-    Krea backend is available). With *require_references* off, any available active
+    — each only if ref-capable and configured. With *require_references* off, any available active
     provider is accepted (prompt-only base drafts).
     """
     _discover()

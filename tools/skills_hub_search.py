@@ -24,7 +24,7 @@ from tools.skills_hub_sources import BrowseShSource, LobeHubSource, UrlSource, W
 # Log-record parity with the origin module.
 logger = logging.getLogger("tools.skills_hub")
 
-HERMES_INDEX_URL = "https://hermes-agent.nousresearch.com/docs/api/skills-index.json"
+HERMES_INDEX_URL = ""  # no hosted index; only a local cache is used
 HERMES_INDEX_TTL = 6 * 3600  # 6 hours
 
 
@@ -48,6 +48,8 @@ def _load_hermes_index() -> Optional[dict]:
     cached = _read_json_if_fresh(cache_file, HERMES_INDEX_TTL)
     if cached is not None:
         return cached
+    if not HERMES_INDEX_URL:
+        return _load_stale_index_cache()
     data = None
     for accept_encoding in ("gzip, deflate", "identity"):
         try:

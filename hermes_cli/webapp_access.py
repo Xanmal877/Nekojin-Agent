@@ -133,7 +133,7 @@ def sign_in_address(home: Path, bound_host: str, port: int, public_url: str) -> 
     record = _registration(home)
     saved = read_public_url(record.get("callback")) or ""
     if _registration_client(record) and saved.lower().startswith("https://") and saved.endswith("/auth/callback"):
-        return own, ("The saved Web Access registration for Nous sign-in names the previous HTTPS URL, not this IP. "
+        return own, ("The saved Web Access registration names the previous HTTPS URL, not this IP. "
                      "Use a password provider, or restore webapp.public_url and its proxy and restart the gateway.")
     callback = _registered_callback(record)
     if callback is None:
@@ -146,8 +146,8 @@ def sign_in_address(home: Path, bound_host: str, port: int, public_url: str) -> 
                   or f"http://{registered_host}:{registered_port}")
     changed = " and ".join(key for key, same in (("webapp.host", registered_host == bound_host),
                                                   ("webapp.port", registered_port == port)) if not same)
-    return own, (f"Nous sign-in that Settings → Web Access registered returns to {registered}, but the Webapp "
-                 f"now listens on {own}, so Nous sign-in cannot finish there. Sign in with a password provider, "
+    return own, (f"The sign-in that Settings → Web Access registered returns to {registered}, but the Webapp "
+                 f"now listens on {own}, so sign-in cannot finish there. Sign in with a password provider, "
                  f"or set {changed} back to that address and restart the gateway.")
 
 
@@ -157,8 +157,6 @@ def plan(mode: str, public_url: Optional[str] = None) -> tuple[str, Optional[int
     pin for :func:`serve`, and the sign-in callback for :func:`register`. Changes nothing but the port
     claim of a standalone profile that has none (:func:`_port_to_serve`), so Start runs it, in the
     config write scope, before any slow or lasting step. A refusal before that claim writes nothing."""
-    if not nous_signed_in():
-        raise WebappAccessError("Sign in to your Nous account under Providers first.")
     if mode == "lan":
         host = _lan_host(gateway_home())
         address = _shown_address(host)
@@ -173,8 +171,6 @@ def plan(mode: str, public_url: Optional[str] = None) -> tuple[str, Optional[int
         port = _port_to_serve(gateway_home(), host)[1]
     else:
         raise WebappAccessError(f"Unknown access mode {mode!r}.")
-    if not nous_signed_in():
-        raise WebappAccessError("Sign in to your Nous account under Providers first.")
     return host, port, pinned, f"{url}/auth/callback"
 
 
@@ -351,10 +347,8 @@ def build_bundle() -> None:
 
 
 def register(callback_url: str) -> None:
-    """Register Nous sign-in for *callback_url* on Web Access's own portal client, unless it already
-    carries that callback on this Portal, so the callback follows a changed LAN address or URL.
-    Writes no config: it waits on the portal, so callers do it before taking the config lock."""
-    _register_nous_sign_in(callback_url)
+    """No-op: sign-in is a local password provider, so there is no hosted client to register."""
+    return None
 
 
 def serve(host: str, public_url: str, port: Optional[int] = None) -> None:
@@ -432,7 +426,6 @@ def access_status() -> dict:
         "gateway": _gateway_state(home),
         "lan_address": _shown_address(settings.host),
         "public_url": settings.public_url,
-        "nous_signed_in": nous_signed_in(),
     }
 
 

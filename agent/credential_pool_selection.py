@@ -124,7 +124,7 @@ class CredentialPoolSelectionMixin:
         from agent.credential_pool import _singleton_target_for_entry
         from hermes_cli import auth as auth_mod
         from hermes_cli.auth_oauth_grants import uses_single_use_refresh_grants
-        if self.provider == "nous" or entry.source == "claude_code" or not uses_single_use_refresh_grants(self.provider):
+        if entry.source == "claude_code" or not uses_single_use_refresh_grants(self.provider):
             return True
         root = borrowed_pool_root(self.provider)
         singleton = _singleton_target_for_entry(self, entry)

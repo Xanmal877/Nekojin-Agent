@@ -649,12 +649,6 @@ def _validate_live_listing(req: _Request) -> Optional[dict[str, Any]]:
     ):
         return _accept_with_note(f"Note: `{req.requested}` was not found in the live /v1/models listing "
                                  "but exists in the curated catalog — accepted.")
-    # Nous: the Portal's recommended-models feed can list a model before the curated list or the
-    # docs-hosted manifest catches up; `hermes chat` already accepts those at model-list build
-    # time, so mirror that source of truth for per-message /model validation.
-    if req.normalized == "nous" and req.lookup.lower() in _nous_portal_recommended_names():
-        return _accept_with_note(f"Note: `{req.requested}` was not found in the live /v1/models listing "
-                                 "but is a current Nous Portal recommendation — accepted.")
     return _reject(f"Model `{req.requested}` was not found in this provider's model listing.{match.suggestion_text}")
 
 

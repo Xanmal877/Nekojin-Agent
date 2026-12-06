@@ -529,32 +529,7 @@ def _status_local_reads() -> dict[str, Any]:
     current_ver, latest_ver = check_config_version()
     return {"version": get_version_info().base_version, "config_version": current_ver,
             "latest_config_version": latest_ver,
-            "can_update_hermes": not _dashboard_local_update_managed_externally(),
-            "nous_session_valid": _nous_session_validity()}
-
-
-def _hosted_webapp_move() -> Optional[dict[str, Optional[str]]]:
-    """Where a Hermes Cloud agent's dashboard is moving: the Webapp's ``state`` and, once the
-    gateway serves it, its public ``url``. None anywhere else.
-
-    ``ready`` is the gateway serving the Webapp its config asks for, ``starting`` one still coming
-    up or not yet restarted onto that config, ``down`` one that is stopped or cannot serve it, and
-    ``not_available`` an agent whose Webapp the Portal has not turned on. Cloud is the Portal's own
-    stamp, or the hosted ``/opt/data`` layout with the Webapp the Portal seeds: the Docker image
-    shares that layout, so there the layout alone says nothing."""
-    # health: allow HX002 -- read-only deployment stamp the Portal sets on its agents, not a setting; DigitalOcean agents keep their home outside /opt/data, so nothing else marks them
-    stamped = os.environ.get("HERMES_HOSTING", "").strip() == _NOUS_CLOUD_HOSTING
-    if not stamped and not _default_hermes_root_is_opt_data():
-        return None
-    from hermes_cli import webapp_access
-    access = webapp_access.access_status()
-    url = access["public_url"] or None
-    if not access["enabled"] or not url:
-        return {"state": "not_available", "url": None} if stamped else None
-    if webapp_access.serves_config(access):
-        return {"state": "ready", "url": url}
-    coming_up = access["gateway"].get("state") in ("starting", "serving")
-    return {"state": "starting" if coming_up else "down", "url": None}
+            "can_update_hermes": not _dashboard_local_update_managed_externally()}
 
 
 def _fts_rebuild_status() -> Optional[dict[str, Any]]:
@@ -671,7 +646,7 @@ async def get_status(profile: Optional[str] = None,
             "gateway_drainable": derive_gateway_drainable(
                 gateway_running=gateway_running, gateway_state=gateway_state),
             "restart_drain_timeout": restart_drain_timeout, "active_sessions": active_sessions,
-            **auth, "nous_session_valid": local["nous_session_valid"]}
+            **auth}
 
         # Stable per-install identity (first call may touch disk). Omitted (not null) when
         # unpersistable so older-client behavior and the no-identity fallback stay identical.
@@ -736,14 +711,6 @@ async def get_status(profile: Optional[str] = None,
         # (the SPA's "dashboard is moving" modal). Never on a loopback bind, and never from the
         # Webapp itself. Asked only for such a caller: it queries the gateway, which the anonymous
         # health probes must not pay for.
-        from hermes_cli.web_server_surface import surface
-        if (verified and auth["auth_required"] and request is not None
-                and surface(request.app.state) == "dashboard"):
-            if move := await run_in_threadpool(_hosted_webapp_move):
-                status["webapp_state"] = move["state"]
-                if move["url"]:
-                    status["webapp_url"] = move["url"]
-
         if not verified:
             redact_status_for_unverified(status)
         if signed_out:
