@@ -1417,115 +1417,6 @@ def _read_frontmatter(skill_md: str) -> dict:
         return {}
 
 
-def do_publish(skill_path: str, target: str = "github", repo: str = "",
-               console: Optional[Console] = None) -> None:
-    """Publish a local skill to a registry (GitHub PR or ClawHub submission)."""
-    from tools.skills_hub import SKILLS_DIR
-    from tools.skills_hub_github import GitHubAuth
-    from tools.skills_guard import scan_skill, format_scan_report
-    c = console or _console
-    path = Path(skill_path)
-    if not path.is_absolute():
-        path = SKILLS_DIR / path
-    if not (path / "SKILL.md").exists():
-        _print_error(c, f"No SKILL.md found at {path}")
-        return
-    skill_md = (path / "SKILL.md").read_text(encoding="utf-8-sig").lstrip("\ufeff")  # tolerate BOM
-    fm = _read_frontmatter(skill_md)
-    name = fm.get("name", path.name)
-    if not fm.get("description", ""):
-        _print_error(c, "SKILL.md must have a 'description' in frontmatter.")
-        return
-
-    c.print(f"[bold]Scanning '{name}' before publish...[/]")
-    result = scan_skill(path, source="self")
-    c.print(format_scan_report(result))
-    if result.verdict == "dangerous":
-        c.print("[bold red]Cannot publish a skill with DANGEROUS verdict.[/]\n")
-        return
-
-    if target == "github":
-        if not repo:
-            _print_error(c, "--repo required for GitHub publish.\n"
-                            "Usage: hermes skills publish <path> --to github --repo owner/repo")
-            return
-        auth = GitHubAuth()
-        if not auth.is_authenticated():
-            _print_error(c, "GitHub authentication required.\n"
-                            f"Set GITHUB_TOKEN in {display_hermes_home()}/.env "
-                            "or run 'gh auth login'.")
-            return
-        c.print(f"[bold]Publishing '{name}' to {repo}...[/]")
-        _report_pair(c, *_github_publish(path, name, repo, auth))
-    elif target == "clawhub":
-        c.print("[yellow]ClawHub publishing is not yet supported. "
-                "Submit manually at https://clawhub.ai/submit[/]\n")
-    else:
-        c.print(f"[bold red]Unknown target:[/] {target}. Use 'github' or 'clawhub'.\n")
-
-
-def _github_publish(skill_path: Path, skill_name: str, target_repo: str, auth) -> tuple:
-    """Fork, branch, upload, and open a PR with the skill. Returns (success, message)."""
-    import base64
-    import httpx
-    headers = auth.get_headers()
-    api = "https://api.github.com/repos"
-
-    def call(method: str, path: str, timeout: int = 15, **kw):
-        return getattr(httpx, method)(f"{api}/{path}", headers=headers, timeout=timeout, **kw)
-
-    try:
-        resp = call("post", f"{target_repo}/forks", timeout=30)
-        if resp.status_code in {200, 202}:
-            fork_repo = resp.json()["full_name"]
-        elif resp.status_code == 403:
-            return False, "GitHub token lacks permission to fork repos"
-        else:
-            return False, f"Failed to fork {target_repo}: {resp.status_code}"
-    except httpx.HTTPError as e:
-        return False, f"Network error forking repo: {e}"
-
-    try:
-        default_branch = call("get", target_repo).json().get("default_branch", "main")
-    except Exception:
-        default_branch = "main"
-    try:
-        ref = call("get", f"{fork_repo}/git/refs/heads/{default_branch}").json()
-        base_sha = ref["object"]["sha"]
-    except Exception as e:
-        return False, f"Failed to get base branch: {e}"
-
-    branch_name = f"add-skill-{skill_name}"
-    try:
-        call("post", f"{fork_repo}/git/refs",
-             json={"ref": f"refs/heads/{branch_name}", "sha": base_sha})
-    except Exception as e:
-        return False, f"Failed to create branch: {e}"
-
-    for f in skill_path.rglob("*"):
-        if not f.is_file():
-            continue
-        rel = str(f.relative_to(skill_path))
-        try:
-            call("put", f"{fork_repo}/contents/skills/{skill_name}/{rel}",
-                 json={"message": f"Add {skill_name} skill: {rel}",
-                       "content": base64.b64encode(f.read_bytes()).decode(), "branch": branch_name})
-        except Exception as e:
-            return False, f"Failed to upload {rel}: {e}"
-
-    try:
-        resp = call("post", f"{target_repo}/pulls", json={
-            "title": f"Add skill: {skill_name}",
-            "body": f"Submitting the `{skill_name}` skill via Hermes Skills Hub.\n\n"
-                    f"This skill was scanned by the Hermes Skills Guard before submission.",
-            "head": f"{fork_repo.split('/')[0]}:{branch_name}", "base": default_branch})
-        if resp.status_code == 201:
-            return True, f"PR created: {resp.json().get('html_url', '')}"
-        return False, f"Failed to create PR: {resp.status_code} {resp.text[:200]}"
-    except httpx.HTTPError as e:
-        return False, f"Network error creating PR: {e}"
-
-
 def do_snapshot_export(output_path: str, console: Optional[Console] = None) -> None:
     """Export current hub skill configuration to a portable JSON file."""
     from tools.skills_hub import HubLockFile, TapsManager
@@ -1643,8 +1534,6 @@ _CLI_ACTIONS = {
     "opt-in": lambda a: do_opt_in(sync=getattr(a, "sync", False)),
     "repair-official": lambda a: do_repair_official(a.name, restore=getattr(a, "restore", False),
                                                     skip_confirm=getattr(a, "yes", False)),
-    "publish": lambda a: do_publish(a.skill_path, target=getattr(a, "to", "github"),
-                                    repo=getattr(a, "repo", "")),
     "snapshot": _snapshot_cli, "tap": _tap_cli}
 
 
@@ -1652,7 +1541,7 @@ def skills_command(args) -> Optional[int]:
     """Router for `hermes skills <subcommand>` — called from hermes_cli/main.py."""
     handler = _CLI_ACTIONS.get(getattr(args, "skills_action", None))
     if handler is None:
-        _console.print("Usage: hermes skills [browse|search|install|inspect|list|list-modified|diff|check|update|audit|uninstall|reset|opt-out|opt-in|publish|snapshot|tap]\n")
+        _console.print("Usage: hermes skills [browse|search|install|inspect|list|list-modified|diff|check|update|audit|uninstall|reset|opt-out|opt-in|snapshot|tap]\n")
         _console.print("Run 'hermes skills <command> --help' for details.\n")
         return None
     # A handler reporting a real failure (install/update/uninstall's False) must exit non-zero: the
@@ -1744,9 +1633,6 @@ _SLASH_ACTIONS = {
     **dict.fromkeys(("list-modified", "modified"),
                     lambda args, c: do_list_modified(console=c, as_json="--json" in args)),
     "diff": lambda args, c: do_diff(args[0], console=c),
-    "publish": lambda args, c: do_publish(
-        args[0], target=_opt_value(args, "--to", "github", last=True),
-        repo=_opt_value(args, "--repo", "", last=True), console=c),
     "snapshot": _slash_snapshot,
     "tap": lambda args, c: (do_tap(args[0], repo=args[1] if len(args) > 1 else "", console=c)
                             if args else do_tap("list", console=c)),
@@ -1763,7 +1649,6 @@ _SLASH_USAGE = {
         "[dim]Clears the bundled-skills manifest entry so future updates stop marking it as user-modified.[/]",
         "[dim]Pass --restore to also replace the current copy with the bundled version.[/]\n"),
     "diff": ("[bold red]Usage:[/] /skills diff <name>\n",),
-    "publish": ("[bold red]Usage:[/] /skills publish <skill-path> [--to github] [--repo owner/repo]\n",),
 }
 
 
@@ -1806,7 +1691,6 @@ def _print_skills_help(console: Console) -> None:
         "  [cyan]list-modified[/]               List bundled skills you've edited (kept by update)\n"
         "  [cyan]diff[/] <name>                 Diff your copy of a bundled skill vs the stock version\n"
         "  [cyan]reset[/] <name> [--restore]    Reset bundled-skill tracking (fix 'user-modified' flag)\n"
-        "  [cyan]publish[/] <path> --repo <r>   Publish a skill to GitHub via PR\n"
         "  [cyan]snapshot[/] export|import      Export/import skill configurations\n"
         "  [cyan]tap[/] list|add|remove         Manage skill sources\n",
         title="/skills"))

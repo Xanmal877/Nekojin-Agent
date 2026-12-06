@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from agent.portal_tags import (
+from agent.conversation_scope import (
     get_affinity_scope,
     reset_affinity_scope,
     reset_conversation_context,

@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from agent import empty_response_guard
-from agent.nous_rate_guard import NousCooldown
 from agent.status_output import StatusOutputMixin
 from agent.turn_api_call import nous_rate_limit_guard
 from agent.turn_empty_response import _terminal_empty

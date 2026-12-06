@@ -202,17 +202,6 @@ class TestFallbackEvictionHonorsChannelOverrides:
 
     _WELCOME = "https://welcome-api.nousresearch.com/v1"
 
-    @pytest.mark.parametrize("global_model", ["nous/welcome", "default/model"])
-    def test_the_welcome_host_pins_its_model_over_the_channel_model(self, monkeypatch, global_model):
-        """AIAgent.__init__ runs a welcome-host agent on ``nous/welcome`` whatever the chat configured."""
-        from hermes_cli.anon_auth import pin_model_for_route
-
-        agent_model = pin_model_for_route("nous", self._WELCOME, "chan/model")
-        assert agent_model == "nous/welcome"
-        assert self._evicted_after_turn(
-            monkeypatch, _make_source(), agent_model, global_model=global_model,
-            provider="nous", base_url=self._WELCOME,
-        ) is False
 
     def test_the_recorded_welcome_alias_switch_keeps_the_cached_agent(self, monkeypatch):
         assert self._evicted_after_turn(

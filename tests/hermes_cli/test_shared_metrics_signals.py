@@ -373,34 +373,6 @@ def _poll(provider, status, body):
     return run
 
 
-def _guest_sign_in(token_status, token_body):
-    """The Desktop sign-in over a free tier: the real ``run_sign_in`` generator recorded onto a
-    dashboard session; the token poll gets ``token_*`` until expiry."""
-    def run(monkeypatch):
-        import httpx
-
-        from hermes_cli import anon_auth, auth_device_flow
-        from hermes_cli.web_server_oauth import _record_sign_in_state
-
-        clock = [0.0]
-        fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + max(s, 1)))
-        monkeypatch.setattr(auth_device_flow, "time", fake_time)
-        monkeypatch.setattr(anon_auth, "current_nous_state", lambda: {
-            "auth_method": anon_auth.ANON_AUTH_METHOD, "anon_token": "t", "portal_base_url": "https://p"})
-        monkeypatch.setattr(anon_auth, "_anon_headers", dict)
-        replies = {
-            "/api/oauth/device/code": (200, {"device_code": "d", "user_code": "U", "verification_uri": "https://p/v",
-                                             "verification_uri_complete": "https://p/v?c=U", "expires_in": 30, "interval": 1}),
-            "/api/oauth/token": (token_status, token_body)}
-
-        def reply(request):
-            status, body = replies[request.url.path]
-            return httpx.Response(status, **({"json": body} if isinstance(body, dict) else {"text": body}))
-        sess = {"status": "pending"}
-        for state in anon_auth.run_sign_in(client_factory=lambda *_: httpx.Client(transport=httpx.MockTransport(reply))):
-            _record_sign_in_state(sess, state)
-        return sess
-    return run
 
 
 def _codex_start(status, body):

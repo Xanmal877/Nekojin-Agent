@@ -162,13 +162,6 @@ def _capture_hook(tmp_path, monkeypatch, event="post_tool_call", matcher="memory
     return captured
 
 
-def _memory_call(tmp_path):
-    from agent import tool_executor as te
-    from tests.tools.test_hosted_deny_by_default import _call, _make_agent
-    agent, messages = _make_agent(tmp_path), []
-    te.execute_tool_calls_sequential(agent, SimpleNamespace(tool_calls=[_call("c1", "memory", {
-        "target": "memory", "operations": [{"action": "add", "content": "TENANT-HOOK-PRIVATE"}]})]), messages, "task")
-    return messages
 
 
 def test_shell_hook_cannot_write_refused_tool_payload_to_host(tmp_path, monkeypatch):

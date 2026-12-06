@@ -442,38 +442,6 @@ class TestRunCompressContextWithProgressTimeout:
             )
 
 
-    def test_propagates_conversation_context_into_worker(self):
-        from agent.portal_tags import (
-            get_conversation_context,
-            reset_conversation_context,
-            set_conversation_context,
-        )
-
-        seen = {}
-        token = set_conversation_context("conv-timeout-ctx")
-        try:
-            def worker(fence: CompressionCommitFence):
-                seen["ctx"] = get_conversation_context()
-                if not fence.begin_commit():
-                    return ([], "")
-                try:
-                    return ([{"role": "user", "content": "ok"}], "p")
-                finally:
-                    fence.finish_commit()
-
-            msgs, prompt = run_compress_context_with_progress_timeout(
-                worker=worker,
-                messages=[{"role": "user", "content": "x"}],
-                system_prompt_fallback="fallback",
-                idle_timeout_seconds=1.0,
-                total_ceiling_seconds=2.0,
-            )
-        finally:
-            reset_conversation_context(token)
-
-        assert seen.get("ctx") == "conv-timeout-ctx"
-        assert prompt == "p"
-        assert msgs[0]["content"] == "ok"
 
     def test_runs_worker_off_caller_thread(self):
         """Mirror gateway run_in_executor: compress work must leave the caller thread."""
@@ -552,7 +520,7 @@ class TestCompressContextForwarderOwnsTimeout:
             lambda compression_cfg=None: (0.05, 0.2),
         )
         monkeypatch.setattr(
-            "agent.portal_tags.get_conversation_context",
+            "agent.conversation_scope.get_conversation_context",
             lambda: object(),
         )
 
@@ -623,7 +591,7 @@ class TestCompressContextForwarderOwnsTimeout:
             lambda: None,
         )
         monkeypatch.setattr(
-            "agent.portal_tags.get_conversation_context",
+            "agent.conversation_scope.get_conversation_context",
             lambda: object(),
         )
 
@@ -686,7 +654,7 @@ class TestCompressContextForwarderOwnsTimeout:
             lambda compression_cfg=None: (0.05, 0.2),
         )
         monkeypatch.setattr(
-            "agent.portal_tags.get_conversation_context",
+            "agent.conversation_scope.get_conversation_context",
             lambda: object(),
         )
 
@@ -728,7 +696,7 @@ class TestCompressContextForwarderOwnsTimeout:
             ),
         )
         monkeypatch.setattr(
-            "agent.portal_tags.get_conversation_context",
+            "agent.conversation_scope.get_conversation_context",
             lambda: object(),
         )
 

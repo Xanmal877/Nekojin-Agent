@@ -64,25 +64,6 @@ def test_auxiliary_calls_share_the_main_turn_session_key():
         aux._RUNTIME_MAIN_CONTEXT.reset(token)
 
 
-@pytest.fixture
-def out_of_turn():
-    """No ambient turn context: runtime binding, conversation root and declared affinity scope all unset.
-
-    Earlier AIAgent-driven tests in this process can leave those contextvars set, which would hand the
-    header to an unfixed tree through ``get_conversation_context()`` instead of the explicit runtime."""
-    from agent import portal_tags
-
-    tokens = (
-        aux._RUNTIME_MAIN_CONTEXT.set(None),
-        portal_tags.set_conversation_context(None),
-        portal_tags.set_affinity_scope(None),
-    )
-    try:
-        yield
-    finally:
-        aux._RUNTIME_MAIN_CONTEXT.reset(tokens[0])
-        portal_tags.reset_conversation_context(tokens[1])
-        portal_tags.reset_affinity_scope(tokens[2])
 
 
 _OPENCODE_RUNTIME = {

@@ -35,13 +35,6 @@ def multiplex_home(tmp_path, monkeypatch):
         secret_scope.set_multiplex_active(False)
 
 
-def _probe(seen: dict):
-    def probe() -> int:
-        from hermes_cli.auth_nous import _nous_portal_env_override
-        seen["scope_installed"] = secret_scope.current_secret_scope() is not None
-        seen["portal_override"] = _nous_portal_env_override()
-        return 1
-    return probe
 
 
 class _Runner(GatewayStartupMixin):

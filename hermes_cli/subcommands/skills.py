@@ -145,13 +145,6 @@ def build_skills_parser(subparsers, *, cmd_skills: Callable) -> None:
         help="Restore from official optional source, backing up existing matching copies")
     add_yes_flag(skills_repair_official, "Skip confirmation prompt when using --restore")
 
-    skills_publish = skills_subparsers.add_parser("publish", help="Publish a skill to a registry")
-    skills_publish.add_argument("skill_path", help="Path to skill directory")
-    skills_publish.add_argument(
-        "--to", default="github", choices=["github", "clawhub"], help="Target registry")
-    skills_publish.add_argument(
-        "--repo", default="", help="Target GitHub repo (e.g. openai/skills)")
-
     skills_snapshot = skills_subparsers.add_parser(
         "snapshot", help="Export/import skill configurations")
     snapshot_subparsers = skills_snapshot.add_subparsers(dest="snapshot_action")

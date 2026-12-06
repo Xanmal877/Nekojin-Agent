@@ -408,35 +408,6 @@ DASHBOARD_CALLBACK = "https://dashboard.example.test/auth/callback"
 LAN_CALLBACK = "http://192.168.1.50:9120/auth/callback"
 
 
-@pytest.fixture()
-def portal(monkeypatch):
-    """A signed-in Nous account and a fake Nous Portal (no network). Its self-hosted-client endpoint
-    mints ``agent:client-N`` for a request without a known client id and, for one it knows, REPLACES
-    that client's redirect URI: the worst case the real Portal may do. It already holds the
-    standalone dashboard's client (``agent:dashboard``)."""
-    from types import SimpleNamespace
-
-    from hermes_cli import auth, dashboard_register, webapp_access
-
-    clients = {DASHBOARD_CLIENT: DASHBOARD_CALLBACK}
-    requests: list[dict] = []
-
-    def register(*, access_token, portal_base_url, name, custom_redirect_uri, existing_client_id=None, timeout=15.0):
-        requests.append({"portal": portal_base_url, "name": name, "callback": custom_redirect_uri,
-                         "client_id": existing_client_id})
-        client_id = existing_client_id if existing_client_id in clients else f"agent:client-{len(clients)}"
-        clients[client_id] = custom_redirect_uri
-        return {"client_id": client_id, "name": name or "kept"}
-
-    monkeypatch.delenv("HERMES_DASHBOARD_OAUTH_CLIENT_ID", raising=False)
-    # Registration saves the dashboard's public URL into the process env; undone at teardown.
-    monkeypatch.delenv("HERMES_DASHBOARD_PUBLIC_URL", raising=False)
-    monkeypatch.setenv("HERMES_DASHBOARD_PORTAL_URL", "https://portal.example.test")
-    monkeypatch.setattr(dashboard_register, "_register_self_hosted_client", register)
-    monkeypatch.setattr(auth, "resolve_nous_access_token", lambda: "throwaway-access-token")
-    monkeypatch.setattr(webapp_access, "nous_signed_in", lambda: True)
-    monkeypatch.setattr(webapp_access, "lan_address", lambda: "192.168.1.50")
-    return SimpleNamespace(clients=clients, requests=requests)
 
 
 def _env_bytes() -> bytes:
@@ -539,28 +510,6 @@ def test_a_home_registered_on_the_dashboards_client_gets_its_own_at_the_next_sta
     assert len(portal.requests) == 1
 
 
-def test_dashboard_register_leaves_web_access_and_its_client_alone(portal):
-    """``hermes dashboard register`` updates the dashboard's own client only: Web Access's client,
-    its record and its next Start (which asks the Portal nothing for an unchanged callback) are
-    untouched."""
-    import argparse
-
-    from hermes_cli import dashboard_register, webapp_access
-    from hermes_cli.config import save_env_value
-    from hermes_constants import get_hermes_home
-
-    save_env_value("HERMES_DASHBOARD_OAUTH_CLIENT_ID", DASHBOARD_CLIENT)
-    webapp_access.register(LAN_CALLBACK)
-    record = (get_hermes_home() / "webapp" / "sign-in-registration.json").read_bytes()
-
-    dashboard_register.cmd_dashboard_register(argparse.Namespace(
-        name=None, redirect_uri="https://dashboard2.example.test/auth/callback", portal_url=None))
-
-    assert portal.requests[-1]["client_id"] == DASHBOARD_CLIENT
-    assert portal.clients["agent:client-1"] == LAN_CALLBACK
-    assert (get_hermes_home() / "webapp" / "sign-in-registration.json").read_bytes() == record
-    webapp_access.register(LAN_CALLBACK)
-    assert len(portal.requests) == 2
 
 
 async def _login_client_id(mount, origin: str) -> str:
@@ -577,21 +526,6 @@ async def _login_client_id(mount, origin: str) -> str:
     return parse_qs(location.query)["client_id"][0]
 
 
-def _load_nous_plugin_as_discovery_does():
-    """The bundled Nous sign-in plugin imported as plugin discovery imports it: from its folder under
-    a module name of the loader's own (``hermes_plugins.<key>``), not as ``plugins.dashboard_auth.nous``,
-    so its module-level state is not that of any other import of it."""
-    import importlib.util
-    from pathlib import Path
-
-    import plugins.dashboard_auth.nous as source
-
-    folder = Path(source.__file__).parent
-    spec = importlib.util.spec_from_file_location(
-        "hermes_plugins_test_f5.dashboard_auth__nous", folder / "__init__.py", submodule_search_locations=[str(folder)])
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture()

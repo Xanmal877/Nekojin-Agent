@@ -120,11 +120,6 @@ def build_sessions_parser(subparsers, *, cmd_sessions: Callable) -> None:
         "--format", choices=["jsonl", "md", "qmd", "html", "trace"], default="jsonl",
         help="Export format (default: jsonl). 'trace' emits Claude Code JSONL "
             "for the Hugging Face Agent Trace Viewer")
-    _flag(sessions_export, "--upload",
-        help="trace only: upload to your Hugging Face traces dataset instead "
-            "of writing a local file (needs HF_TOKEN)")
-    _flag(sessions_export, "--public",
-        help="trace --upload only: create/update a public dataset instead of private")
     _flag(sessions_export, "--no-redact",
         help=("trace only: skip the forced secret redaction; only use after manual review"))
     sessions_export.add_argument("--only", choices=["user-prompts"],

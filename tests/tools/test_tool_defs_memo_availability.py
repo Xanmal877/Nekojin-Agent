@@ -341,34 +341,6 @@ class _ApprovedLateAttempt:
         return {"status": "approved", "error": None, "tools": [], "discovery_error": None}
 
 
-def test_selection_widened_by_a_late_connection_appends_with_the_generation_unchanged(
-        mail_state, clock, direct_tools, monkeypatch):
-    """``adopt_late_connections`` widens the selection to a server another session already
-    connected in this process: nothing registers, the generation stays put, and the server's
-    tools must still append between turns, as on main."""
-    from hermes_constants import hermes_home_key
-    from tools.connectors import mcp as connectors_mcp
-    from agent.tool_snapshot import refresh_agent_mcp_tools
-
-    late = "mcp__probe_late__fetch"
-    registry.register(name=late, toolset="mcp-probe_late", schema=_schema(late, "Fetch from the late server"),
-                      handler=lambda args, **kw: "LATE_OK", check_fn=lambda: True)
-    registry.register_toolset_alias("probe_late", "mcp-probe_late")
-    agent = _direct_agent()
-    agent.session_id = "late-session"
-    sent = list(agent.tools)
-    generation = registry._generation
-    monkeypatch.setitem(connectors_mcp._LATE_ATTEMPTS, (hermes_home_key(), "late-session"),
-                        {"probe_late": _ApprovedLateAttempt()})
-    monkeypatch.setattr("tools.mcp.transport._load_mcp_config", lambda: {"probe_late": {"command": "probe"}})
-    monkeypatch.setattr("tools.mcp.manager.register_mcp_servers", lambda servers: None)  # connected already
-    try:
-        assert connectors_mcp.adopt_late_connections(agent) == ["probe_late"]
-        assert registry._generation == generation
-        assert refresh_agent_mcp_tools(agent, quiet_mode=True, preserve_prefix=True) == {late}
-        assert agent.tools[:-1] == sent and agent.tools[-1]["function"]["name"] == late
-    finally:
-        registry.deregister(late)
 
 
 def test_registration_landing_during_the_refresh_build_appends_in_that_refresh(

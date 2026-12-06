@@ -597,19 +597,6 @@ class _TurnAgent:
 
     instances = 0
 
-    def __init__(self, *args, **kwargs):
-        type(self).instances += 1
-        self.model = kwargs.get("model")
-        self.provider = kwargs.get("provider")
-        self.base_url = kwargs.get("base_url")
-        self.session_id = kwargs.get("session_id")
-        self.tools = []
-        self.request_overrides = dict(kwargs.get("request_overrides") or {})
-        # Mirror AIAgent.__init__: the welcome host pins its one model, and the primary
-        # route is snapshotted for the post-turn fallback classifier.
-        from hermes_cli.anon_auth import pin_model_for_route
-        self.model = pin_model_for_route(self.provider, self.base_url, self.model)
-        self._primary_runtime = {"model": self.model, "provider": self.provider, "base_url": self.base_url}
 
     def run_conversation(self, user_message, conversation_history=None, task_id=None, **kwargs):
         return {

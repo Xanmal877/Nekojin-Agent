@@ -81,10 +81,6 @@ class TestProviderPrecedence:
         assert resolve_provider("auto") == "openrouter"
 
 
-@pytest.fixture
-def portal(monkeypatch, tmp_path):
-    from tests.hermes_cli.anon_portal import install_portal
-    return install_portal(monkeypatch, tmp_path)
 
 
 def _never_mint(monkeypatch):
@@ -93,13 +89,6 @@ def _never_mint(monkeypatch):
                         lambda **kw: (_ for _ in ()).throw(AssertionError("resolve_provider must not mint")))
 
 
-def _claimed_trial_with_aws(monkeypatch):
-    """A claimed welcome trial on the desktop's local backend, then a leftover ~/.aws profile."""
-    from tests.hermes_cli.anon_portal import claimed_trial
-    _clear_provider_env(monkeypatch)
-    claimed_trial(monkeypatch)
-    _never_mint(monkeypatch)
-    monkeypatch.setattr("agent.bedrock_adapter.has_aws_credentials", lambda *_a, **_kw: True)
 
 
 class TestFreeTierBeatsImplicitHostCredentials:
@@ -126,11 +115,6 @@ class TestFreeTierBeatsImplicitHostCredentials:
             _config(monkeypatch, {"provider": config_provider, "default": "some-model"})
         assert resolve_provider("auto") == expected
 
-    def test_on_the_cli_surface_a_claimed_guest_still_beats_host_credentials(self, portal, monkeypatch):
-        from tests.hermes_cli.anon_portal import off_local_desktop
-        _claimed_trial_with_aws(monkeypatch)
-        off_local_desktop(monkeypatch)
-        assert resolve_provider("auto") == "nous"
 
     def test_skip_free_tier_answers_what_else_would_carry_inference(self, portal, monkeypatch):
         """With the free tier hidden, a claimed trial is not an answer and the ladder falls through

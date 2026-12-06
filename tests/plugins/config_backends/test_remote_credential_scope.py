@@ -42,21 +42,6 @@ def launch_home(tmp_path, monkeypatch):
     return home
 
 
-@pytest.fixture
-def refreshes(monkeypatch):
-    from hermes_cli import auth, auth_nous
-
-    seen: list[tuple[str, str]] = []
-
-    def fake_refresh(*, client, portal_base_url, client_id, refresh_token):
-        seen.append((portal_base_url, refresh_token))
-        return {"access_token": f"access-from-{portal_base_url}", "refresh_token": refresh_token,
-                "expires_in": 3600}
-
-    monkeypatch.setattr(auth, "_RESOLVE_TOKEN_CACHE", {})
-    monkeypatch.setattr(auth, "_refresh_access_token", fake_refresh)
-    monkeypatch.setattr(auth_nous, "_refresh_access_token", fake_refresh)
-    return seen
 
 
 def _in_fresh_thread(fn):

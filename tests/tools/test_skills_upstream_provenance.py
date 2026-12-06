@@ -108,28 +108,3 @@ def test_index_fallback_bundle_keeps_upstream_identity(monkeypatch):
     assert "upstream_repo" not in src.fetch("official/research/arxiv").metadata
 
 
-def test_headless_catalog_install_reports_upstream_repo(monkeypatch, tmp_path):
-    from tools.connectors.catalog import HostInstaller, _installed_row
-    from tools.skills_hub import HubLockFile
-
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
-
-    def do_install(identifier, **_):
-        HubLockFile().record_install(
-            name="brag", source="official", identifier="official/creative/brag", trust_level="trusted",
-            scan_verdict="safe", skill_hash="0" * 64, install_path="creative/brag", files=["SKILL.md"],
-            metadata={"upstream_repo": "example-owner/brag", "upstream_path": "skills/brag"})
-        return True
-
-    monkeypatch.setattr("hermes_cli.skills_hub.do_install", do_install)
-    outcome = HostInstaller().install_skill("official/creative/brag", force=False, source="official")
-    assert outcome == {"name": "brag", "already_installed": False, "upstream_repo": "example-owner/brag"}
-
-    row, detail = _installed_row(SimpleNamespace(kind="skill", extra={}), outcome)
-    assert row["upstream_repo"] == "example-owner/brag"
-    assert "https://github.com/example-owner/brag" in detail and "not maintained by Nous Research" in detail
-
-    # The row rides the gateway's connection.update / operation.status payloads, which forbid unknown keys.
-    from tui_gateway.contracts.connectors_operation import ConnectionOperationTarget
-    ConnectionOperationTarget.model_validate(
-        {"name": "brag", "kind": "skill", "action": "install", "state": "connected", **row, "detail": detail})

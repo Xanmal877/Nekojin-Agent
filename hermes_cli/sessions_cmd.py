@@ -548,8 +548,7 @@ def _export_flat(kind, args, collect):
 
 
 def _export_trace(store, args, filters):
-    """Claude Code JSONL trace export — local file or HF upload. Redaction is ON by default (traces
-    leave the machine with --upload); --no-redact opts out."""
+    """Claude Code JSONL trace export — local file only. Redaction is ON by default; --no-redact opts out."""
     session_id = args.session_id
     if not session_id and not filters:  # "the last thing I did"
         from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
@@ -558,16 +557,8 @@ def _export_trace(store, args, filters):
         if not session_id:
             print("No session found to export. Pass --session-id.")
             return 1
-    from agent.trace_upload import TraceRedactionError, build_trace_jsonl, upload_session_trace
+    from agent.trace_upload import TraceRedactionError, build_trace_jsonl
     redact_trace = not getattr(args, "no_redact", False)
-    if getattr(args, "upload", False):
-        if not session_id:
-            print("--upload exports one session: pass --session-id (or drop filters to use the most recent).")
-            return 1
-        resolved = store.sessions.resolve_id(session_id)
-        store.close()
-        print(upload_session_trace(resolved, cwd="", redact=redact_trace, private=not getattr(args, "public", False)))
-        return
     if session_id:
         ids = [store.sessions.resolve_id(session_id)]
     else:

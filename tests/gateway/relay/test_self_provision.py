@@ -289,17 +289,6 @@ def test_startup_refresh_uses_launch_profile_portal_when_multiplexed(tmp_path, m
     assert not [r for r in caplog.records if "no profile secret scope" in r.getMessage()]
 
 
-def test_startup_refresh_without_override_stays_on_default_portal(tmp_path, monkeypatch):
-    """With no override anywhere, the startup refresh keeps the default Portal."""
-    from hermes_cli.auth_nous import DEFAULT_NOUS_PORTAL_URL
-
-    portals = _boot_with_expired_login(
-        tmp_path, monkeypatch, env_file="", stored_portal=DEFAULT_NOUS_PORTAL_URL)
-    secret_scope.set_multiplex_active(True)
-
-    GatewayStartupMixin._start_register_plugins_relay_hooks()
-
-    assert portals == [DEFAULT_NOUS_PORTAL_URL]
 
 
 def test_startup_refresh_single_profile_reads_process_env_override(tmp_path, monkeypatch):

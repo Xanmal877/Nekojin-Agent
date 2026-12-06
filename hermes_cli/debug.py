@@ -170,10 +170,7 @@ def delete_paste(url: str) -> bool:
                 "Cannot delete: dpaste.com pastes cannot be deleted (anonymous "
                 "uploads have no owner token); they expire on their own.  Got: " + url)
         raise ValueError(f"Cannot delete: only paste.rs URLs are supported.  Got: {url}")
-    req = urllib.request.Request(f"{_PASTE_RS_URL}{paste_id}", method="DELETE",
-                                 headers={"User-Agent": _USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return 200 <= resp.status < 300
+    raise RuntimeError("Remote paste services are disabled in this build.")
 
 
 def _schedule_auto_delete(urls: list[str], delay_seconds: int = _AUTO_DELETE_SECONDS):
@@ -196,14 +193,7 @@ def _schedule_auto_delete(urls: list[str], delay_seconds: int = _AUTO_DELETE_SEC
 
 def _post_paste(service: str, endpoint: str, body: bytes, content_type: str) -> str:
     """POST *body* to a paste service and return the paste URL it echoes back."""
-    req = urllib.request.Request(endpoint, data=body, method="POST",
-                                 headers={"Content-Type": content_type, "User-Agent": _USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        url = resp.read().decode("utf-8").strip()
-    if not url.startswith("http"):
-        safe_response = redact_debug_support_text(url, max_chars=200)
-        raise ValueError(f"Unexpected response from {service}: {safe_response}")
-    return url
+    raise RuntimeError(f"Remote paste upload to {service} is disabled in this build; nothing leaves this machine.")
 
 
 def _upload_paste_rs(content: str) -> str:
@@ -520,8 +510,6 @@ def run_debug_share(args):
                 print(body)
         return
 
-    if getattr(args, "nous", False):
-        return _run_debug_share_nous(args, log_lines=log_lines, redact=redact)
     print(_PRIVACY_NOTICE)
     if not redact:
         print("Note: --no-redact only affects --nous; the public summary never carries log text.\n")
@@ -569,17 +557,16 @@ def run_debug_slash(cmd_original: str = "") -> None:
     """
     words = {w.lower() for w in cmd_original.split()[1:]}
     local = "local" in words
-    nous = "nous" in words and not local
-    if not local and ("upload" not in words or words - {"upload", "nous"}):
+    if not local and ("upload" not in words or words - {"upload"}):
         # The notice must come BEFORE anything leaves the machine: a bare /debug is a request
         # for the report, not consent to publish it (#94876). Only `upload` [+ `nous`] consents,
         # so a refusal that contains the word (`/debug do not upload`) is not consent.
-        print(_NOUS_PRIVACY_NOTICE if nous else _PRIVACY_NOTICE)
-        print(f"Nothing was uploaded. Run `/debug {'nous upload' if nous else 'upload'}` to upload, "
+        print(_PRIVACY_NOTICE)
+        print("Nothing was uploaded. Run `/debug upload` to upload, "
               "or `/debug local` to view the report without uploading.")
         return
     # The explicit `upload` word is the consent (yes=True); input() would hang in prompt_toolkit.
-    run_debug_share(SimpleNamespace(lines=200, expire=1, local=local, nous=nous, yes=True))
+    run_debug_share(SimpleNamespace(lines=200, expire=1, local=local, yes=True))
 
 
 def run_debug_delete(args):

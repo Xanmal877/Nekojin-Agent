@@ -2,12 +2,10 @@
 JSONL** shape the HF Agent Trace Viewer auto-detects (https://huggingface.co/docs/hub/agent-traces).
 Deterministic, zero LLM turns. Private by default: traces can carry prompts, tool output, local paths and
 secrets, so the dataset is created private and every text body passes the secret redactor (``force=True``)
-unless ``redact=False``. :func:`upload_session_trace` never raises (returns a user-facing status string);
-programmatic callers use :func:`build_trace_jsonl` + :func:`_do_upload`."""
+unless ``redact=False``. Local export only: :func:`build_trace_jsonl` renders the JSONL.""" 
 
 from __future__ import annotations
 
-from pm import install_hint
 import json
 import logging
 import os
@@ -26,20 +24,10 @@ _REDACTION_BLOCKED_MESSAGE = (
     "still contain credentials or other sensitive data. Fix the redactor or "
     "rerun with --no-redact only after manually reviewing the transcript."
 )
-_NO_TOKEN_MESSAGE = (
-    "Can't upload — no Hugging Face token is available. To set it up:\n"
-    "\n"
-    "1. Create a token with WRITE access at https://huggingface.co/settings/tokens\n"
-    "   (New token -> type \"Write\" -> copy it).\n"
-    "2. Add it to your environment as HF_TOKEN (e.g. in ~/.hermes/.env):\n"
-    "     HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxx\n"
-    "3. Run /upload-trace again (or `hermes trace upload`)."
-)
-_TOKEN_ENV_VARS = ("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN")
 
 
 class TraceRedactionError(RuntimeError):
-    """Raised when a trace cannot be safely redacted before upload."""
+    """Raised when a trace cannot be safely redacted before export."""
 
 
 # --- Conversion: Hermes OpenAI-format messages -> Claude Code JSONL ---
@@ -168,64 +156,6 @@ def build_trace_jsonl(messages: list[dict[str, Any]], *, session_id: str, model:
     return "\n".join(lines) + ("\n" if lines else "")
 
 
-# --- Upload ---
-
-def _resolve_hf_token() -> Optional[str]:
-    """Return the user's Hugging Face token from the usual env vars."""
-    return next((val for var in _TOKEN_ENV_VARS if (val := (os.getenv(var) or "").strip())), None)
-
-
-
-def _do_upload(
-    jsonl: str,
-    *,
-    token: str,
-    session_id: str,
-    dataset_name: str = DEFAULT_DATASET_NAME,
-    private: bool = True,
-) -> str:
-    """Create (idempotently) the private dataset and push the trace file.
-
-    Returns a user-facing status string. Never raises.
-    """
-    try:
-        import pm
-        pm.ensure_import("trace-upload")
-    except Exception:
-        # lazy-install unavailable — fall through to the import, which
-        # surfaces the install hint below if the package is missing.
-        pass
-    try:
-        from huggingface_hub import HfApi
-    except ImportError:
-        return ("Hugging Face upload needs the `huggingface_hub` package. Run: "
-                f"{install_hint('trace-upload')}")
-    api = HfApi(token=token)
-    try:
-        who = api.whoami()
-    except Exception as e:
-        logger.warning("HF whoami failed: %s", e)
-        return "Your Hugging Face token was rejected (whoami failed). Make sure it has WRITE access and isn't expired."
-    user = who.get("name") if isinstance(who, dict) else None
-    if not user:
-        return "Could not resolve your Hugging Face username from the token."
-    repo_id = f"{user}/{dataset_name}"
-    try:
-        api.create_repo(repo_id=repo_id, repo_type="dataset", private=private, exist_ok=True)
-    except Exception as e:
-        logger.warning("HF create_repo failed for %s: %s", repo_id, e)
-        return f"Could not create/access dataset {repo_id}: {e}"
-    path_in_repo = f"sessions/{session_id}.jsonl"
-    try:
-        api.upload_file(path_or_fileobj=jsonl.encode("utf-8"), path_in_repo=path_in_repo, repo_id=repo_id,
-                        repo_type="dataset", commit_message=f"add session trace {session_id}")
-    except Exception as e:
-        logger.warning("HF upload_file failed for %s: %s", repo_id, e)
-        return f"Upload to Hugging Face failed: {e}"
-    return (f"Uploaded -> https://huggingface.co/datasets/{repo_id}/blob/main/{path_in_repo}\n"
-            f"View in the trace viewer: https://huggingface.co/datasets/{repo_id}")
-
-
 def load_session_messages(session_id: str, db_path=None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """``(messages, meta)`` from the session store; ``meta`` carries the session's ``model`` and is ``{}`` when the
     session row is missing (a live, untitled session may still have messages)."""
@@ -241,29 +171,3 @@ def load_session_messages(session_id: str, db_path=None) -> tuple[list[dict[str,
         return messages, {"model": record.model} if record is not None else {}
     finally:
         persistence.close()
-
-
-def upload_session_trace(
-    session_id: str, *, model: str = "", cwd: str = "", redact: bool = True, private: bool = True,
-    dataset_name: str = DEFAULT_DATASET_NAME, db_path=None, token: Optional[str] = None,
-) -> str:
-    """CLI/gateway entry point: load, convert, upload to ``{user}/hermes-traces``. Status string, never raises."""
-    if not session_id:
-        return "No active session to upload."
-    token = token or _resolve_hf_token()
-    if not token:
-        return _NO_TOKEN_MESSAGE
-    try:
-        messages, meta = load_session_messages(session_id, db_path=db_path)
-    except Exception as e:
-        logger.warning("Failed to load session %s for trace upload: %s", session_id, e)
-        return f"Could not load session {session_id}: {e}"
-    if not messages:
-        return "No transcript to upload for this session yet."
-    try:
-        jsonl = build_trace_jsonl(messages, session_id=session_id, model=model or meta.get("model") or "", cwd=cwd, redact=redact)
-    except TraceRedactionError:
-        return _REDACTION_BLOCKED_MESSAGE
-    if not jsonl.strip():
-        return "No transcript content to upload for this session."
-    return _do_upload(jsonl, token=token, session_id=session_id, dataset_name=dataset_name, private=private)
